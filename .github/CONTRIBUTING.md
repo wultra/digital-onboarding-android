@@ -123,11 +123,11 @@ The configuration file format is described in `library/src/androidTest/assets/Re
 
 ### Release versioning
 
-The version number has format `major.minor.patch`, for example `2.0.0`.
+The version number follows [Semantic Versioning (SemVer 2.0.0)](https://semver.org/) with format `major.minor.patch`, for example `2.0.0`.
 
-- increment `major` for larger milestones or major compatibility changes
-- increment `minor` for new features or API changes
-- increment `patch` for bug fixes only
+- increment `major` for incompatible/breaking API changes
+- increment `minor` for backwards-compatible new features or functionality
+- increment `patch` for backwards-compatible bug fixes
 
 ### Each release should include
 
