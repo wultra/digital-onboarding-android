@@ -31,8 +31,9 @@ sealed class WDOPresenceCheckStatus {
 /**
  * Failure of a presence check.
  *
- * [originalError] contains the underlying backend failure when available. It is not
- * populated for [Reason.VENDOR_ERROR], so provider-specific exceptions remain private.
+ * [originalError] contains the underlying backend failure when available. For
+ * [Reason.VENDOR_ERROR], it contains a sanitized [IllegalStateException] without
+ * the underlying provider exception.
  */
 class WDOPresenceCheckException(
     val reason: Reason,
