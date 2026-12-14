@@ -42,6 +42,7 @@ internal class VerificationStateStore(
         val restartGeneration: Long = 0,
         val process: Process? = null,
         val activationGeneration: Long = 0,
+        val presenceCheckEligible: Boolean = false,
     )
 
     class Poll(val revision: Long)
@@ -129,6 +130,7 @@ internal class VerificationStateStore(
             scanGeneration = scanGeneration,
             restartGeneration = restartGeneration,
             process = process,
+            presenceCheckEligible = nextStep.value == VerificationStatusNextStep.Value.PRESENCE_CHECK,
         )
         return nextStep
     }
@@ -149,7 +151,10 @@ internal class VerificationStateStore(
                 scanGeneration = snapshot.scanGeneration + 1,
                 restartGeneration = snapshot.restartGeneration + 1,
                 process = null,
+                presenceCheckEligible = false,
             )
+        } else {
+            clearPresenceEligibility()
         }
         return true
     }
@@ -188,10 +193,17 @@ internal class VerificationStateStore(
                     scanGeneration = snapshot.scanGeneration + if (clearScan) 1 else 0,
                     restartGeneration = snapshot.restartGeneration + 1,
                     process = updatedProcess,
+                    presenceCheckEligible = false,
                 )
+            } else {
+                clearPresenceEligibility()
             }
         }
         return true
+    }
+
+    fun clearPresenceEligibility() {
+        if (snapshot.presenceCheckEligible) snapshot = snapshot.copy(presenceCheckEligible = false)
     }
 
     fun retireProcess(expected: Snapshot): Boolean {
@@ -211,7 +223,7 @@ internal class VerificationStateStore(
         if (!isCurrentScan(expected)) return false
         val processId = expected.process?.id ?: return false
         writeScan(processId, process)
-        snapshot = snapshot.copy(scanGeneration = snapshot.scanGeneration + 1)
+        snapshot = snapshot.copy(scanGeneration = snapshot.scanGeneration + 1, presenceCheckEligible = false)
         return true
     }
 

@@ -511,6 +511,7 @@ internal fun VerificationService.awaitDocumentsSubmit(files: List<DocumentFile>)
 }
 
 // Initializes presence-check challenge payload.
+@OptIn(WDOCustomIntegrationApi::class)
 internal fun VerificationService.awaitPresenceCheckInit(): Map<String, Any> {
     val result = awaitWdoResult { callback ->
         presenceCheckInit(callback)
@@ -521,6 +522,7 @@ internal fun VerificationService.awaitPresenceCheckInit(): Map<String, Any> {
 }
 
 // Submits presence-check confirmation.
+@OptIn(WDOCustomIntegrationApi::class)
 internal fun VerificationService.awaitPresenceCheckSubmit(): VerificationService.Success {
     val result = awaitWdoResult { callback ->
         presenceCheckSubmit(callback)
