@@ -144,10 +144,8 @@ The next step should be calling the `status`.
 
 The user should be presented with a presence check.  
 
-Presence check is handled by third-party SDK based on the project setup.  
-
-The next step should be calling the `presenceCheckInit` to start the check and `presenceCheckSubmit` to mark it finished.
-Note that these methods won't change the status and it's up to the app to handle the process of the presence check.
+With an optional provider module, call `startPresenceCheck`. For a custom integration, use the
+low-level `presenceCheckInit` and `presenceCheckSubmit` APIs as described below.
 
 ### OTP
 
@@ -439,11 +437,39 @@ To create an instance of the `DocumentFile`, you can use `ScannedDocument.create
 
 To verify that the user is present in front of the phone, a presence check is required. This is suggested by the `presenceCheck` state.
 
-When this state is obtained, the following steps need to be done:
+### Provider integration
+
+Add the optional liveness verification module as described in [SDK Integration](SDK-Integration.md).
+After `status()` returns `PRESENCE_CHECK`, call the extension from a main-thread coroutine:
+
+```kotlin
+import com.wultra.android.digitalonboarding.startPresenceCheck
+import com.wultra.android.digitalonboarding.WDOPresenceCheckException
+
+try {
+    val result = verificationService.startPresenceCheck()
+    // Display result.state, then refresh status as directed.
+} catch (error: WDOPresenceCheckException) {
+    // Handle error.reason, including REJECTED and USER_CANCELLED.
+}
+```
+
+The streaming URL from the server's `attributes.url` takes precedence. If absent, the SDK uses `WDOPresenceCheckConfiguration.url` or its built-in default. An invalid server URL fails the check rather than falling back. Use `WDOPresenceCheckConfiguration` to customize the appearance.
+Leave the URL unset to use the provider's default, or supply the URL for your backend environment.
+A rejected capture is returned to the application without submitting it. Successful capture is
+not proof of identity: the backend performs the authoritative verification.
+
+### Custom provider integration
+
+The low-level methods are available for custom integrations. Existing callers must opt in with
+`@OptIn(WDOCustomIntegrationApi::class)`. When the presence-check state is obtained:
 
 1. Call `presenceCheckInit` to initialize the presence check on the server. This call returns a dictionary of necessary data for the presence-check library to initialize.
 2. Make the presence check by the third-party library
 3. After the presence check is finished, call `presenceCheckSubmit` to tell the server you finished the process on the device.
+
+The provider must be supported and configured by the backend. The application is responsible for
+managing its provider's UI, lifecycle, errors, and submission policy.
 
 ## Verify OTP
 

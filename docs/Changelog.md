@@ -3,6 +3,8 @@
 ## TBA
 
 - Fixed a race where delayed verification responses could overwrite or clear saved document scan progress. Overlapping status calls now share a refresh.
+- Added an optional liveness verification module.
+- **⚠️ BREAKING**: Kotlin callers of `VerificationService.presenceCheckInit()` and `VerificationService.presenceCheckSubmit()` now require `@OptIn(WDOCustomIntegrationApi::class)`.
 
 ## 3.2.0
 
