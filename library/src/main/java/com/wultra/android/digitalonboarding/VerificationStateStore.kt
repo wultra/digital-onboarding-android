@@ -1,0 +1,211 @@
+/*
+ * Copyright 2026 Wultra s.r.o.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package com.wultra.android.digitalonboarding
+
+import com.wultra.android.digitalonboarding.log.WDOLogger
+import com.wultra.android.digitalonboarding.networking.model.Document
+import com.wultra.android.digitalonboarding.networking.model.IdentityVerificationStatus
+import com.wultra.android.digitalonboarding.networking.model.VerificationStatusResponseData
+
+// Mutations and cache access are confined to the service's main-thread event queue.
+internal class VerificationStateStore(
+    private val read: (String) -> String?,
+    private val write: (String, String?) -> Unit,
+) {
+    data class Process(
+        val serverData: VerificationService.ProcessServerData,
+        val consentRequired: Boolean,
+    ) {
+        val id: String get() = serverData.processId
+    }
+
+    data class Snapshot(
+        val generation: Long = 0,
+        val scanGeneration: Long = 0,
+        val process: Process? = null,
+        val activationGeneration: Long = 0,
+    )
+
+    class Poll(val revision: Long)
+
+    data class ReVerificationRequest(val id: Long, val activationGeneration: Long)
+
+    @Volatile
+    var snapshot = Snapshot()
+        private set
+
+    private var poll: Poll? = null
+    private var pollRevision = 0L
+    private var reVerificationRequestId = 0L
+    private val callbacks = mutableListOf<(VerificationStatusResult) -> Unit>()
+
+    fun joinPoll(callback: (VerificationStatusResult) -> Unit): Poll? {
+        callbacks.add(callback)
+        if (poll != null) return null
+        return Poll(++pollRevision).also { poll = it }
+    }
+
+    fun isCurrent(poll: Poll): Boolean = this.poll === poll
+
+    fun isCurrent(expected: Snapshot): Boolean = snapshot.generation == expected.generation
+
+    fun isCurrentScan(expected: Snapshot): Boolean =
+        isCurrent(expected) && snapshot.scanGeneration == expected.scanGeneration
+
+    fun refreshPoll(): Poll? {
+        ++pollRevision
+        if (poll != null) poll = Poll(pollRevision)
+        return poll
+    }
+
+    fun refreshActivePoll(): Poll? = if (poll != null) refreshPoll() else null
+
+    fun canPublishPollFailure(poll: Poll, expected: Snapshot): Boolean =
+        poll.revision == pollRevision && isCurrent(expected) && snapshot.activationGeneration == expected.activationGeneration
+
+    fun takeCallbacks(poll: Poll): List<(VerificationStatusResult) -> Unit> {
+        if (!isCurrent(poll)) return emptyList()
+        this.poll = null
+        return callbacks.toList().also { callbacks.clear() }
+    }
+
+    fun takePendingCallbacks(): List<(VerificationStatusResult) -> Unit> =
+        poll?.let(::takeCallbacks).orEmpty()
+
+    fun applyStatus(poll: Poll, response: VerificationStatusResponseData): VerificationStatusNextStep? {
+        if (!isCurrent(poll)) return null
+        val nextStep = VerificationStatusNextStep.fromStatusResponse(response)
+        val process = Process(
+            VerificationService.ProcessServerData(response.processId, response.processType),
+            response.consentRequired ?: true,
+        )
+        val clearedScan = when (response.status) {
+            IdentityVerificationStatus.FAILED,
+            IdentityVerificationStatus.REJECTED,
+            IdentityVerificationStatus.NOT_INITIALIZED,
+            IdentityVerificationStatus.ACCEPTED -> {
+                writeScan(process.id, null)
+                true
+            }
+            else -> false
+        }
+        val processChanged = snapshot.process?.id != process.id
+        val generation = snapshot.generation + if (processChanged) 1 else 0
+        val scanGeneration = snapshot.scanGeneration + if (processChanged || clearedScan) 1 else 0
+        snapshot = snapshot.copy(generation = generation, scanGeneration = scanGeneration, process = process)
+        return nextStep
+    }
+
+    fun beginReVerification(): ReVerificationRequest =
+        ReVerificationRequest(++reVerificationRequestId, snapshot.activationGeneration)
+
+    fun isCurrent(request: ReVerificationRequest): Boolean =
+        request.id == reVerificationRequestId && isSameActivation(request)
+
+    fun isSameActivation(request: ReVerificationRequest): Boolean = request.activationGeneration == snapshot.activationGeneration
+
+    fun prepareReVerification(request: ReVerificationRequest, newProcessId: String): Boolean {
+        if (!isCurrent(request)) return false
+        if (snapshot.process?.id != newProcessId) {
+            snapshot = snapshot.copy(
+                generation = snapshot.generation + 1,
+                scanGeneration = snapshot.scanGeneration + 1,
+                process = null,
+            )
+        }
+        return true
+    }
+
+    fun advance(expected: Snapshot, clearScan: Boolean = false, reset: Boolean = false, requireCurrentScan: Boolean = clearScan): Boolean {
+        val current = if (requireCurrentScan) isCurrentScan(expected) else isCurrent(expected)
+        if (!current) return false
+        val process = snapshot.process
+        if (clearScan && process != null) writeScan(process.id, null)
+        if (reset) {
+            snapshot = Snapshot(
+                generation = snapshot.generation + 1,
+                scanGeneration = snapshot.scanGeneration + 1,
+                activationGeneration = snapshot.activationGeneration + 1,
+            )
+        } else if (clearScan) {
+            snapshot = snapshot.copy(scanGeneration = snapshot.scanGeneration + 1)
+        }
+        return true
+    }
+
+    fun retireProcess(expected: Snapshot): Boolean {
+        val expectedProcessId = expected.process?.id ?: return false
+        val current = snapshot
+        if (current.activationGeneration != expected.activationGeneration || current.process?.id != expectedProcessId) return false
+        return advance(current, clearScan = true, reset = true)
+    }
+
+    fun retireActivation(expected: Snapshot): Boolean {
+        val current = snapshot
+        if (current.activationGeneration != expected.activationGeneration) return false
+        return advance(current, clearScan = true, reset = true)
+    }
+
+    fun selectScan(expected: Snapshot, process: VerificationScanProcess): Boolean {
+        if (!isCurrentScan(expected)) return false
+        val processId = expected.process?.id ?: return false
+        writeScan(processId, process)
+        snapshot = snapshot.copy(scanGeneration = snapshot.scanGeneration + 1)
+        return true
+    }
+
+    fun applyDocuments(poll: Poll, processId: String, documents: List<Document>): VerificationStateData? {
+        if (!isCurrent(poll) || snapshot.process?.id != processId) return null
+        val cached = readScan(processId)
+        if (cached == null) {
+            if (documents.isEmpty()) return VerificationStateDocumentsToScanSelectData
+            WDOLogger.w("Unexpected document state - configuration/cache error.")
+            return VerificationStateFailedData
+        }
+        cached.feed(documents)
+        writeScan(processId, cached)
+        return when {
+            documents.any { it.action() == DocumentAction.ERROR || !it.errors.isNullOrEmpty() } ->
+                VerificationStateScanDocumentData(cached)
+            documents.isNotEmpty() && documents.all { it.action() == DocumentAction.PROCEED } -> {
+                if (cached.nextDocumentToScan() != null) {
+                    VerificationStateScanDocumentData(cached)
+                } else {
+                    VerificationStateProcessingData(ProcessingItem.DOCUMENT_VERIFICATION)
+                }
+            }
+            documents.any { it.action() == DocumentAction.WAIT } ->
+                VerificationStateProcessingData(ProcessingItem.DOCUMENT_VERIFICATION)
+            documents.isEmpty() -> VerificationStateScanDocumentData(cached)
+            else -> {
+                WDOLogger.w("Unexpected document state - configuration error.")
+                VerificationStateFailedData
+            }
+        }
+    }
+
+    fun readScan(processId: String): VerificationScanProcess? {
+        val cacheData = read("wdocp_$processId") ?: return null
+        return runCatching { VerificationScanProcess(cacheData) }
+            .onFailure { WDOLogger.e("Failed to decode scan process cache: $it") }
+            .getOrNull()
+    }
+
+    fun writeScan(processId: String, process: VerificationScanProcess?) {
+        write("wdocp_$processId", process?.dataForCache())
+    }
+}

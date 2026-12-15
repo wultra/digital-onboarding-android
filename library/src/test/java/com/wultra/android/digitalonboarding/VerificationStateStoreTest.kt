@@ -1,0 +1,278 @@
+/*
+ * Copyright 2026 Wultra s.r.o.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package com.wultra.android.digitalonboarding
+
+import com.wultra.android.digitalonboarding.networking.model.Document
+import com.wultra.android.digitalonboarding.networking.model.DocumentFileSide
+import com.wultra.android.digitalonboarding.networking.model.DocumentStatus
+import com.wultra.android.digitalonboarding.networking.model.IdentityVerificationStatus
+import com.wultra.android.digitalonboarding.networking.model.VerificationPhase
+import com.wultra.android.digitalonboarding.networking.model.VerificationStatusResponseData
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class VerificationStateStoreTest {
+    private val cache = mutableMapOf<String, String?>()
+    private val store = VerificationStateStore(cache::get) { key, value -> cache[key] = value }
+
+    @Test
+    fun lateTerminalStatusAndCancellationDoNotClearNewProcessCache() {
+        val oldPoll = checkNotNull(store.joinPoll { })
+        store.applyStatus(oldPoll, response("old"))
+        val oldProcess = store.snapshot
+
+        assertTrue(store.prepareReVerification(store.beginReVerification(), "new"))
+        val newPoll = checkNotNull(store.refreshPoll())
+        store.applyStatus(newPoll, response("new"))
+        store.writeScan("new", scan("new-front"))
+
+        assertNull(store.applyStatus(oldPoll, response("old", VerificationPhase.COMPLETED, IdentityVerificationStatus.REJECTED)))
+        assertFalse(store.advance(oldProcess, clearScan = true, reset = true))
+        assertEquals("new", store.snapshot.process?.id)
+        assertEquals("new-front", cachedFront("new"))
+    }
+
+    @Test
+    fun olderDocumentResponseCannotOverwriteNewScanForSameProcess() {
+        val oldPoll = checkNotNull(store.joinPoll { })
+        store.applyStatus(oldPoll, response("process"))
+        store.writeScan("process", scan("old-front"))
+
+        val newPoll = checkNotNull(store.refreshPoll())
+        store.applyStatus(newPoll, response("process"))
+        store.applyDocuments(newPoll, "process", listOf(document("new-front")))
+
+        assertNull(store.applyDocuments(oldPoll, "process", listOf(document("late-front"))))
+        assertEquals("new-front", cachedFront("process"))
+    }
+
+    @Test
+    fun replacementPollCompletesAllJoinedCallersOnlyOnce() {
+        val results = mutableListOf<String?>()
+        val oldPoll = checkNotNull(store.joinPoll { results += it.success?.serverData?.processId })
+        assertNull(store.joinPoll { results += it.success?.serverData?.processId })
+        store.applyStatus(oldPoll, response("old"))
+        val replacement = checkNotNull(store.refreshPoll())
+        store.applyStatus(replacement, response("new"))
+        store.writeScan("old", scan("old-front"))
+        store.writeScan("new", scan("new-front"))
+
+        assertNull(store.applyDocuments(oldPoll, "old", listOf(document("late-front"))))
+        assertNull(store.applyDocuments(replacement, "old", listOf(document("wrong-process-front"))))
+        assertEquals("old-front", cachedFront("old"))
+        assertEquals("new-front", cachedFront("new"))
+        assertTrue(store.takeCallbacks(oldPoll).isEmpty())
+        val data = checkNotNull(store.snapshot.process).serverData
+        val result: VerificationStatusResult = WDOResult.success(
+            VerificationService.StatusResult(VerificationStateDocumentsToScanSelectData, data)
+        )
+        store.takeCallbacks(replacement).forEach { it(result) }
+        assertTrue(store.takeCallbacks(replacement).isEmpty())
+        assertEquals(listOf("new", "new"), results)
+    }
+
+    @Test
+    fun cancellingCurrentProcessRemovesItsCacheAndRejectsLateResponses() {
+        val poll = checkNotNull(store.joinPoll { })
+        store.applyStatus(poll, response("cancelled"))
+        val beforeCancel = store.snapshot
+        val beforeCancelRequest = store.beginReVerification()
+        store.writeScan("cancelled", scan("cancelled-front"))
+        store.writeScan("other", scan("other-front"))
+
+        assertTrue(store.advance(beforeCancel, clearScan = true, reset = true))
+        assertEquals(1, store.takePendingCallbacks().size)
+        assertNull(store.applyStatus(poll, response("cancelled")))
+        assertFalse(store.prepareReVerification(beforeCancelRequest, "late-re-kyc"))
+        assertNull(store.snapshot.process)
+        assertNull(store.readScan("cancelled"))
+        assertEquals("other-front", cachedFront("other"))
+    }
+
+    @Test
+    fun unmappedStatusDoesNotReplaceCurrentProcessOrClearCache() {
+        val poll = checkNotNull(store.joinPoll { })
+        store.applyStatus(poll, response("process"))
+        store.writeScan("process", scan("front"))
+        val current = store.snapshot
+
+        assertThrows(NotImplementedError::class.java) {
+            store.applyStatus(poll, response("process", VerificationPhase.DOCUMENT_UPLOAD, IdentityVerificationStatus.REJECTED))
+        }
+        assertEquals(current, store.snapshot)
+        assertEquals("front", cachedFront("process"))
+    }
+
+    @Test
+    fun restartAndSelectionFenceLateCacheCleanupForTheSameProcess() {
+        val poll = checkNotNull(store.joinPoll { })
+        store.applyStatus(poll, response("process"))
+        val beforeRestart = store.snapshot
+        assertTrue(store.advance(beforeRestart, clearScan = true))
+        val replacement = checkNotNull(store.refreshPoll())
+        store.applyStatus(replacement, response("process", null, IdentityVerificationStatus.NOT_INITIALIZED))
+
+        val beforeSelection = store.snapshot
+        assertTrue(store.selectScan(beforeSelection, scan("new-front")))
+
+        assertFalse(store.advance(beforeRestart, clearScan = true))
+        assertFalse(store.advance(beforeSelection, clearScan = true))
+        assertEquals("new-front", cachedFront("process"))
+        assertEquals(beforeRestart.activationGeneration, store.snapshot.activationGeneration)
+    }
+
+    @Test
+    fun newPollDoesNotJoinFailureWhileActivationStatusIsBeingResolved() {
+        val failed = checkNotNull(store.joinPoll { })
+        val expected = store.snapshot
+        assertEquals(1, store.takeCallbacks(failed).size)
+        assertTrue(store.canPublishPollFailure(failed, expected))
+
+        val fresh = checkNotNull(store.joinPoll { })
+
+        assertFalse(store.canPublishPollFailure(failed, expected))
+        assertTrue(store.takeCallbacks(failed).isEmpty())
+        assertEquals(1, store.takeCallbacks(fresh).size)
+    }
+
+    @Test
+    fun lateReVerificationSuccessCannotResetTheLatestProcess() {
+        val firstRequest = store.beginReVerification()
+        val secondRequest = store.beginReVerification()
+        val poll = checkNotNull(store.joinPoll { })
+        assertTrue(store.prepareReVerification(secondRequest, "new"))
+        val replacement = checkNotNull(store.refreshPoll())
+        store.applyStatus(replacement, response("new"))
+
+        assertFalse(store.prepareReVerification(firstRequest, "old"))
+        assertNull(store.applyStatus(poll, response("old")))
+        assertEquals("new", store.snapshot.process?.id)
+    }
+
+    @Test
+    fun latestReVerificationClearsAnInterveningStatusSnapshotForAnotherProcess() {
+        val poll = checkNotNull(store.joinPoll { })
+        store.applyStatus(poll, response("initial"))
+        val request = store.beginReVerification()
+        val replacement = checkNotNull(store.refreshPoll())
+        store.applyStatus(replacement, response("intervening"))
+
+        assertTrue(store.prepareReVerification(request, "requested"))
+        assertNull(store.snapshot.process)
+    }
+
+    @Test
+    fun processRetirementClearsCacheEvenAfterItsScanGenerationChanges() {
+        val poll = checkNotNull(store.joinPoll { })
+        store.applyStatus(poll, response("process"))
+        val beforeSelect = store.snapshot
+        assertTrue(store.selectScan(beforeSelect, scan("front")))
+
+        assertTrue(store.retireProcess(beforeSelect))
+        assertNull(store.snapshot.process)
+        assertNull(store.readScan("process"))
+    }
+
+    @Test
+    fun processRetirementDoesNotRetireAnotherProcessOrReplacementActivation() {
+        val poll = checkNotNull(store.joinPoll { })
+        store.applyStatus(poll, response("original"))
+        val original = store.snapshot
+
+        assertTrue(store.prepareReVerification(store.beginReVerification(), "reverified"))
+        val reVerifiedPoll = checkNotNull(store.refreshPoll())
+        store.applyStatus(reVerifiedPoll, response("reverified"))
+        store.writeScan("reverified", scan("reverified-front"))
+        assertFalse(store.retireProcess(original))
+        assertEquals("reverified", store.snapshot.process?.id)
+        assertEquals("reverified-front", cachedFront("reverified"))
+
+        val beforeReset = store.snapshot
+        assertTrue(store.advance(beforeReset, reset = true))
+        val replacement = checkNotNull(store.refreshPoll())
+        store.applyStatus(replacement, response("replacement"))
+        store.writeScan("replacement", scan("replacement-front"))
+
+        assertFalse(store.retireProcess(beforeReset))
+        assertFalse(store.retireProcess(VerificationStateStore.Snapshot(activationGeneration = store.snapshot.activationGeneration)))
+        assertEquals("replacement", store.snapshot.process?.id)
+        assertEquals("replacement-front", cachedFront("replacement"))
+    }
+
+    @Test
+    fun scanSelectionFencesScanOperationsWithoutInvalidatingSameProcessOrFailedPollResolution() {
+        val activePoll = checkNotNull(store.joinPoll { })
+        store.applyStatus(activePoll, response("process"))
+        val expected = store.snapshot
+        val replaced = checkNotNull(store.refreshActivePoll())
+        assertFalse(store.isCurrent(activePoll))
+        assertTrue(store.isCurrent(replaced))
+        assertEquals(1, store.takeCallbacks(replaced).size)
+
+        assertTrue(store.selectScan(expected, scan("front")))
+        assertNull(store.refreshActivePoll())
+
+        assertTrue(store.isCurrent(expected))
+        assertFalse(store.isCurrentScan(expected))
+        assertFalse(store.advance(expected, requireCurrentScan = true))
+        assertTrue(store.canPublishPollFailure(replaced, expected))
+        assertTrue(store.retireActivation(expected))
+        assertNull(store.snapshot.process)
+        assertNull(store.readScan("process"))
+    }
+
+    @Test
+    fun inactiveActivationRetirementIsFencedByActivationGeneration() {
+        val poll = checkNotNull(store.joinPoll { })
+        store.applyStatus(poll, response("first"))
+        val firstActivation = store.snapshot
+        assertTrue(store.selectScan(firstActivation, scan("first-front")))
+
+        assertTrue(store.retireActivation(firstActivation))
+        assertEquals(1, store.takePendingCallbacks().size)
+        assertNull(store.snapshot.process)
+        assertNull(store.readScan("first"))
+
+        val replacement = checkNotNull(store.joinPoll { })
+        store.applyStatus(replacement, response("second"))
+        store.writeScan("second", scan("second-front"))
+
+        assertFalse(store.retireActivation(firstActivation))
+        assertEquals("second", store.snapshot.process?.id)
+        assertEquals("second-front", cachedFront("second"))
+    }
+
+    private fun cachedFront(processId: String): String? =
+        store.readScan(processId)?.documents?.single()?.originalDocumentIdFor(DocumentSide.FRONT)
+
+    private fun scan(front: String) = VerificationScanProcess(listOf("ID_CARD")).apply {
+        feed(listOf(document(front)))
+    }
+
+    private fun document(id: String) =
+        Document("front.jpg", id, "ID_CARD", DocumentFileSide.FRONT, DocumentStatus.ACCEPTED, null)
+
+    private fun response(
+        id: String,
+        phase: VerificationPhase? = VerificationPhase.DOCUMENT_UPLOAD,
+        status: IdentityVerificationStatus = IdentityVerificationStatus.IN_PROGRESS,
+    ) = VerificationStatusResponseData(id, "onboarding", null, status, phase, null)
+}
