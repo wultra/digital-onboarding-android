@@ -109,7 +109,13 @@ internal class VerificationStateStore(
         val processChanged = snapshot.process?.id != process.id
         val generation = snapshot.generation + if (processChanged) 1 else 0
         val scanGeneration = snapshot.scanGeneration + if (processChanged || clearedScan) 1 else 0
-        snapshot = snapshot.copy(generation = generation, scanGeneration = scanGeneration, process = process)
+        val restartGeneration = snapshot.restartGeneration + if (processChanged || clearedScan) 1 else 0
+        snapshot = snapshot.copy(
+            generation = generation,
+            scanGeneration = scanGeneration,
+            restartGeneration = restartGeneration,
+            process = process,
+        )
         return nextStep
     }
 
@@ -127,6 +133,7 @@ internal class VerificationStateStore(
             snapshot = snapshot.copy(
                 generation = snapshot.generation + 1,
                 scanGeneration = snapshot.scanGeneration + 1,
+                restartGeneration = snapshot.restartGeneration + 1,
                 process = null,
             )
         }
@@ -134,7 +141,8 @@ internal class VerificationStateStore(
     }
 
     fun advance(expected: Snapshot, clearScan: Boolean = false, reset: Boolean = false, requireCurrentScan: Boolean = clearScan): Boolean {
-        val current = if (requireCurrentScan) isCurrentScan(expected) else isCurrent(expected)
+        val current = canPublishFailureState(expected) &&
+            (!requireCurrentScan || isCurrentScan(expected))
         if (!current) return false
         val process = snapshot.process
         if (clearScan && process != null) writeScan(process.id, null)

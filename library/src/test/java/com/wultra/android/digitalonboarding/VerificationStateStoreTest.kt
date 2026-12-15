@@ -299,7 +299,28 @@ class VerificationStateStoreTest {
         assertTrue(store.isCurrent(beforeRestart))
         assertFalse(store.canPublishFailureState(beforeSelect))
         assertFalse(store.canPublishFailureState(beforeRestart))
+        assertFalse(store.advance(beforeSelect, requireCurrentScan = false))
+        assertFalse(store.advance(beforeRestart, requireCurrentScan = false))
         assertTrue(store.canPublishFailureState(store.snapshot))
+        assertTrue(store.advance(store.snapshot, requireCurrentScan = false))
+    }
+
+    @Test
+    fun statusCleanupInvalidatesPreCleanupTransitionsWithoutChangingProcess() {
+        val poll = checkNotNull(store.joinPoll { })
+        store.applyStatus(poll, response("process"))
+        assertTrue(store.selectScan(store.snapshot, scan("front")))
+        val beforeCleanup = store.snapshot
+        store.takeCallbacks(poll)
+
+        val cleanupPoll = checkNotNull(store.joinPoll { })
+        store.applyStatus(cleanupPoll, response("process", null, IdentityVerificationStatus.NOT_INITIALIZED))
+
+        assertTrue(store.isCurrent(beforeCleanup))
+        assertFalse(store.canPublishFailureState(beforeCleanup))
+        assertFalse(store.advance(beforeCleanup, clearScan = true))
+        assertFalse(store.advance(beforeCleanup, requireCurrentScan = false))
+        assertNull(store.readScan("process"))
     }
 
     @Test

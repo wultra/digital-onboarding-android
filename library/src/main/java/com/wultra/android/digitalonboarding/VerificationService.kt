@@ -542,7 +542,7 @@ class VerificationService(
                 override fun onSuccess(result: StatusResponse) {
                     WDOLogger.i("restartVerification success")
                     stateEvents.post {
-                        if (stateStore.advance(expected, clearScan = true)) {
+                        if (stateStore.advance(expected, clearScan = true) || stateStore.isCurrent(expected)) {
                             refreshStatus { result ->
                                 result.onSuccess { callback(WDOResult.success(Success(it.state))) }
                                     .onFailure { callback(WDOResult.failure(it)) }
@@ -1004,6 +1004,11 @@ class VerificationService(
             if (stateStore.advance(expected, clearScan, requireCurrentScan = requireCurrentScan)) {
                 stateStore.refreshPoll()?.let(::fetchStatus)
                 markCompleted(state, callback)
+            } else if (stateStore.isCurrent(expected)) {
+                refreshStatus { result ->
+                    result.onSuccess { callback(WDOResult.success(Success(it.state))) }
+                        .onFailure { callback(WDOResult.failure(it)) }
+                }
             } else {
                 WDOLogger.w("Ignoring completion for a previous verification process.")
                 callback(WDOResult.failure(Fail(ApiError(ActivationMissingStatusException))))
