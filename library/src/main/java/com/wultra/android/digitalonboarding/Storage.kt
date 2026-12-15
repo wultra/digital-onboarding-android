@@ -19,10 +19,11 @@ package com.wultra.android.digitalonboarding
 import android.content.Context
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
+import java.util.concurrent.ConcurrentHashMap
 
 internal class Storage(context: Context, name: String) {
 
-    private val backup = mutableMapOf<String, String?>()
+    private val backup = ConcurrentHashMap<String, String>()
     private val encryptedPrefs = try {
         EncryptedSharedPreferences.create(
             context,
@@ -36,8 +37,13 @@ internal class Storage(context: Context, name: String) {
     }
 
     fun setValue(key: String, value: String?) {
-        encryptedPrefs?.edit()?.putString(key, value)?.apply()
-        backup[key] = value
+        if (encryptedPrefs != null) {
+            encryptedPrefs.edit().putString(key, value).apply()
+        } else if (value == null) {
+            backup.remove(key)
+        } else {
+            backup[key] = value
+        }
     }
 
     fun getValue(key: String): String? {
