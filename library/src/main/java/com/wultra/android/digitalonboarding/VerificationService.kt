@@ -945,12 +945,15 @@ class VerificationService(
         val expected = stateStore.snapshot
         resolveFailure(error) { failure, inactiveActivation ->
             stateEvents.post {
+                if (inactiveActivation != null && stateStore.retireActivation(expected)) {
+                    listener?.powerAuthActivationStatusChanged(this, inactiveActivation)
+                    failPendingPolls(ActivationNotActiveException)
+                    val result: VerificationStatusResult = WDOResult.failure(failure)
+                    callbacks.forEach { it(result) }
+                    return@post
+                }
                 val current = stateStore.canPublishPollFailure(poll, expected)
                 if (current) {
-                    if (inactiveActivation != null) {
-                        stateStore.retireActivation(expected)
-                        listener?.powerAuthActivationStatusChanged(this, inactiveActivation)
-                    }
                     failure.state?.let { listener?.verificationStatusChanged(this, it) }
                 }
                 val result: VerificationStatusResult = WDOResult.failure(if (current) failure else Fail(error))
@@ -979,7 +982,7 @@ class VerificationService(
                     return@post
                 }
                 val current = stateStore.isCurrent(request) && stateStore.isCurrent(expected)
-                if (current) {
+                if (current && stateStore.canPublishFailureState(expected)) {
                     resolvedFailure.state?.let {
                         stateStore.refreshPoll()?.let(::fetchStatus)
                         listener?.verificationStatusChanged(this, it)
@@ -1075,9 +1078,11 @@ class VerificationService(
             callback(WDOResult.failure(Fail(ApiError(ActivationMissingStatusException))))
             return
         }
-        failure.state?.let {
-            stateStore.refreshPoll()?.let(::fetchStatus)
-            listener?.verificationStatusChanged(this, it)
+        if (stateStore.canPublishFailureState(expected)) {
+            failure.state?.let {
+                stateStore.refreshPoll()?.let(::fetchStatus)
+                listener?.verificationStatusChanged(this, it)
+            }
         }
         callback(WDOResult.failure(failure))
     }

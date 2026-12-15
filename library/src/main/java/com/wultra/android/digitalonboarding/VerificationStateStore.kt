@@ -36,6 +36,7 @@ internal class VerificationStateStore(
     data class Snapshot(
         val generation: Long = 0,
         val scanGeneration: Long = 0,
+        val restartGeneration: Long = 0,
         val process: Process? = null,
         val activationGeneration: Long = 0,
     )
@@ -66,6 +67,9 @@ internal class VerificationStateStore(
     fun isCurrentScan(expected: Snapshot): Boolean =
         isCurrent(expected) && snapshot.scanGeneration == expected.scanGeneration
 
+    fun canPublishFailureState(expected: Snapshot): Boolean =
+        isCurrent(expected) && snapshot.restartGeneration == expected.restartGeneration
+
     fun refreshPoll(): Poll? {
         ++pollRevision
         if (poll != null) poll = Poll(pollRevision)
@@ -75,7 +79,9 @@ internal class VerificationStateStore(
     fun refreshActivePoll(): Poll? = if (poll != null) refreshPoll() else null
 
     fun canPublishPollFailure(poll: Poll, expected: Snapshot): Boolean =
-        poll.revision == pollRevision && isCurrent(expected) && snapshot.activationGeneration == expected.activationGeneration
+        poll.revision == pollRevision &&
+            canPublishFailureState(expected) &&
+            snapshot.activationGeneration == expected.activationGeneration
 
     fun takeCallbacks(poll: Poll): List<(VerificationStatusResult) -> Unit> {
         if (!isCurrent(poll)) return emptyList()
@@ -97,10 +103,7 @@ internal class VerificationStateStore(
             IdentityVerificationStatus.FAILED,
             IdentityVerificationStatus.REJECTED,
             IdentityVerificationStatus.NOT_INITIALIZED,
-            IdentityVerificationStatus.ACCEPTED -> {
-                writeScan(process.id, null)
-                true
-            }
+            IdentityVerificationStatus.ACCEPTED -> clearScanIfPresent(process.id)
             else -> false
         }
         val processChanged = snapshot.process?.id != process.id
@@ -139,10 +142,14 @@ internal class VerificationStateStore(
             snapshot = Snapshot(
                 generation = snapshot.generation + 1,
                 scanGeneration = snapshot.scanGeneration + 1,
+                restartGeneration = snapshot.restartGeneration + 1,
                 activationGeneration = snapshot.activationGeneration + 1,
             )
         } else if (clearScan) {
-            snapshot = snapshot.copy(scanGeneration = snapshot.scanGeneration + 1)
+            snapshot = snapshot.copy(
+                scanGeneration = snapshot.scanGeneration + 1,
+                restartGeneration = snapshot.restartGeneration + 1,
+            )
         }
         return true
     }
@@ -207,5 +214,11 @@ internal class VerificationStateStore(
 
     fun writeScan(processId: String, process: VerificationScanProcess?) {
         write("wdocp_$processId", process?.dataForCache())
+    }
+
+    private fun clearScanIfPresent(processId: String): Boolean {
+        if (read("wdocp_$processId") == null) return false
+        writeScan(processId, null)
+        return true
     }
 }

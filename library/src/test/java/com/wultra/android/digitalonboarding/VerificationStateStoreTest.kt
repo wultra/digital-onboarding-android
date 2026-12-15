@@ -260,6 +260,65 @@ class VerificationStateStoreTest {
         assertEquals("second-front", cachedFront("second"))
     }
 
+    @Test
+    fun redundantNotInitializedPollDoesNotInvalidatePendingStartOrRestart() {
+        val initialPoll = checkNotNull(store.joinPoll { })
+        store.applyStatus(initialPoll, response("process", null, IdentityVerificationStatus.NOT_INITIALIZED))
+        val pendingStart = store.snapshot
+        store.takeCallbacks(initialPoll)
+
+        val redundantPoll = checkNotNull(store.joinPoll { })
+        store.applyStatus(redundantPoll, response("process", null, IdentityVerificationStatus.NOT_INITIALIZED))
+        store.takeCallbacks(redundantPoll)
+
+        assertTrue(store.isCurrentScan(pendingStart))
+        assertTrue(store.advance(pendingStart, clearScan = true))
+
+        val beforeSelection = store.snapshot
+        assertTrue(store.selectScan(beforeSelection, scan("selected-front")))
+        val afterSelection = store.snapshot
+
+        val resetPoll = checkNotNull(store.joinPoll { })
+        store.applyStatus(resetPoll, response("process", null, IdentityVerificationStatus.NOT_INITIALIZED))
+        assertFalse(store.isCurrentScan(afterSelection))
+        assertNull(store.readScan("process"))
+    }
+
+    @Test
+    fun restartInvalidatesStaleFailureStatePublicationWithoutChangingProcessGeneration() {
+        val poll = checkNotNull(store.joinPoll { })
+        store.applyStatus(poll, response("process"))
+        val beforeSelect = store.snapshot
+        assertTrue(store.selectScan(beforeSelect, scan("front")))
+        assertTrue(store.canPublishFailureState(beforeSelect))
+
+        val beforeRestart = store.snapshot
+        assertTrue(store.advance(beforeRestart, clearScan = true))
+
+        assertTrue(store.isCurrent(beforeSelect))
+        assertTrue(store.isCurrent(beforeRestart))
+        assertFalse(store.canPublishFailureState(beforeSelect))
+        assertFalse(store.canPublishFailureState(beforeRestart))
+        assertTrue(store.canPublishFailureState(store.snapshot))
+    }
+
+    @Test
+    fun newerPollRevisionDoesNotBlockRetiringConfirmedInactiveActivation() {
+        val failedPoll = checkNotNull(store.joinPoll { })
+        store.applyStatus(failedPoll, response("process"))
+        store.writeScan("process", scan("front"))
+        val expected = store.snapshot
+        assertEquals(1, store.takeCallbacks(failedPoll).size)
+
+        val newerPoll = checkNotNull(store.joinPoll { })
+        assertFalse(store.canPublishPollFailure(failedPoll, expected))
+        assertTrue(store.retireActivation(expected))
+        assertEquals(1, store.takePendingCallbacks().size)
+        assertNull(store.applyStatus(newerPoll, response("process")))
+        assertNull(store.snapshot.process)
+        assertNull(store.readScan("process"))
+    }
+
     private fun cachedFront(processId: String): String? =
         store.readScan(processId)?.documents?.single()?.originalDocumentIdFor(DocumentSide.FRONT)
 
