@@ -67,11 +67,12 @@ internal class VerificationStateStore(
 
     fun isCurrent(expected: Snapshot): Boolean = snapshot.generation == expected.generation
 
-    fun isCurrentScan(expected: Snapshot): Boolean =
-        canPublishFailureState(expected) && snapshot.scanGeneration == expected.scanGeneration
+    fun isCurrentScan(expected: Snapshot): Boolean {
+        val current = snapshot
+        return canPublishFailureState(current, expected) && current.scanGeneration == expected.scanGeneration
+    }
 
-    fun canPublishFailureState(expected: Snapshot): Boolean =
-        isCurrent(expected) && snapshot.restartGeneration == expected.restartGeneration
+    fun canPublishFailureState(expected: Snapshot): Boolean = canPublishFailureState(snapshot, expected)
 
     fun refreshPoll(): Poll? {
         ++pollRevision
@@ -81,10 +82,15 @@ internal class VerificationStateStore(
 
     fun refreshActivePoll(): Poll? = if (poll != null) refreshPoll() else null
 
-    fun canPublishPollFailure(poll: Poll, expected: Snapshot): Boolean =
-        poll.revision == pollRevision &&
-            canPublishFailureState(expected) &&
-            snapshot.activationGeneration == expected.activationGeneration
+    fun canPublishPollFailure(poll: Poll, expected: Snapshot): Boolean {
+        val current = snapshot
+        return poll.revision == pollRevision &&
+            canPublishFailureState(current, expected) &&
+            current.activationGeneration == expected.activationGeneration
+    }
+
+    private fun canPublishFailureState(current: Snapshot, expected: Snapshot): Boolean =
+        current.generation == expected.generation && current.restartGeneration == expected.restartGeneration
 
     fun takeCallbacks(poll: Poll): List<(VerificationStatusResult) -> Unit> {
         if (!isCurrent(poll)) return emptyList()
@@ -148,7 +154,14 @@ internal class VerificationStateStore(
         return true
     }
 
-    fun advance(expected: Snapshot, clearScan: Boolean = false, reset: Boolean = false, requireCurrentScan: Boolean = clearScan): Boolean {
+    fun advance(
+        expected: Snapshot,
+        clearScan: Boolean = false,
+        reset: Boolean = false,
+        requireCurrentScan: Boolean = clearScan,
+        nextStatus: IdentityVerificationStatus? = null,
+        nextPhase: VerificationPhase? = null,
+    ): Boolean {
         val current = if (requireCurrentScan) isCurrentScan(expected) else canPublishFailureState(expected)
         if (!current) return false
         val process = snapshot.process
@@ -160,11 +173,23 @@ internal class VerificationStateStore(
                 restartGeneration = snapshot.restartGeneration + 1,
                 activationGeneration = snapshot.activationGeneration + 1,
             )
-        } else if (clearScan) {
-            snapshot = snapshot.copy(
-                scanGeneration = snapshot.scanGeneration + 1,
-                restartGeneration = snapshot.restartGeneration + 1,
-            )
+        } else {
+            val updatedProcess = if (process != null && (nextStatus != null || nextPhase != null)) {
+                process.copy(
+                    status = nextStatus ?: process.status,
+                    phase = nextPhase ?: process.phase,
+                )
+            } else {
+                process
+            }
+            val stateChanged = updatedProcess != process
+            if (clearScan || stateChanged) {
+                snapshot = snapshot.copy(
+                    scanGeneration = snapshot.scanGeneration + if (clearScan) 1 else 0,
+                    restartGeneration = snapshot.restartGeneration + 1,
+                    process = updatedProcess,
+                )
+            }
         }
         return true
     }

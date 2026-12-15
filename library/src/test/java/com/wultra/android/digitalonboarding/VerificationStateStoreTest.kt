@@ -375,6 +375,38 @@ class VerificationStateStoreTest {
     }
 
     @Test
+    fun confirmingDocumentUploadPollAfterStartPreservesCurrentScan() {
+        val introPoll = checkNotNull(store.joinPoll { })
+        store.applyStatus(introPoll, response("process", null, IdentityVerificationStatus.NOT_INITIALIZED))
+        val introSnapshot = store.snapshot
+        store.takeCallbacks(introPoll)
+
+        assertTrue(
+            store.advance(
+                introSnapshot,
+                clearScan = true,
+                nextStatus = IdentityVerificationStatus.IN_PROGRESS,
+                nextPhase = VerificationPhase.DOCUMENT_UPLOAD,
+            )
+        )
+        assertTrue(store.selectScan(store.snapshot, scan("front")))
+        val beforeEncode = store.snapshot
+
+        val confirmingPoll = checkNotNull(store.joinPoll { })
+        store.applyStatus(confirmingPoll, response("process", VerificationPhase.DOCUMENT_UPLOAD, IdentityVerificationStatus.IN_PROGRESS))
+        store.takeCallbacks(confirmingPoll)
+
+        assertTrue(store.isCurrentScan(beforeEncode))
+        assertEquals("front", cachedFront("process"))
+
+        val completedPoll = checkNotNull(store.joinPoll { })
+        store.applyStatus(completedPoll, response("process", VerificationPhase.COMPLETED, IdentityVerificationStatus.ACCEPTED))
+
+        assertFalse(store.isCurrentScan(beforeEncode))
+        assertNull(store.readScan("process"))
+    }
+
+    @Test
     fun supersededFailOmitsDerivedStateWhilePreservingReason() {
         val httpResponse = Response.Builder()
             .request(Request.Builder().url("https://example.com/status").build())

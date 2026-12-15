@@ -33,10 +33,12 @@ import com.wultra.android.digitalonboarding.networking.model.DefaultReVerificati
 import com.wultra.android.digitalonboarding.networking.model.DocumentSubmitResponse
 import com.wultra.android.digitalonboarding.networking.model.DocumentsStatusResponse
 import com.wultra.android.digitalonboarding.networking.model.FinishActivationResponse
+import com.wultra.android.digitalonboarding.networking.model.IdentityVerificationStatus
 import com.wultra.android.digitalonboarding.networking.model.PresenceCheckResponse
 import com.wultra.android.digitalonboarding.networking.model.ResendOtpResponse
 import com.wultra.android.digitalonboarding.networking.model.SDKInitResponse
 import com.wultra.android.digitalonboarding.networking.model.StartOnboardingResponse
+import com.wultra.android.digitalonboarding.networking.model.VerificationPhase
 import com.wultra.android.digitalonboarding.networking.model.VerificationStatusResponse
 import com.wultra.android.digitalonboarding.networking.model.VerifyOtpResponse
 import com.wultra.android.powerauth.networking.IApiCallResponseListener
@@ -899,24 +901,33 @@ class VerificationService(
 
     // Starts the verification process on backend.
     private fun startProcess(expected: VerificationStateStore.Snapshot, processId: String, callback: (VerificationResult) -> Unit) {
-        if (!stateStore.canPublishFailureState(expected)) {
-            WDOLogger.w("Cannot start a previous verification process.")
-            callback(WDOResult.failure(Fail(ApiError(ActivationMissingStatusException))))
-            return
+        stateEvents.post {
+            if (!stateStore.canPublishFailureState(expected)) {
+                WDOLogger.w("Cannot start a previous verification process.")
+                callback(WDOResult.failure(Fail(ApiError(ActivationMissingStatusException))))
+                return@post
+            }
+            api.start(
+                processId,
+                object : IApiCallResponseListener<StatusResponse> {
+                    override fun onSuccess(result: StatusResponse) {
+                        WDOLogger.i("Verification process start success")
+                        completeTransition(
+                            expected,
+                            VerificationStateDocumentsToScanSelectData,
+                            callback,
+                            clearScan = true,
+                            nextStatus = IdentityVerificationStatus.IN_PROGRESS,
+                            nextPhase = VerificationPhase.DOCUMENT_UPLOAD,
+                        )
+                    }
+                    override fun onFailure(error: ApiError) {
+                        WDOLogger.e("Verification process start failed : ${error.e}")
+                        markCompleted(error, callback, expected)
+                    }
+                },
+            )
         }
-        api.start(
-            processId,
-            object : IApiCallResponseListener<StatusResponse> {
-                override fun onSuccess(result: StatusResponse) {
-                    WDOLogger.i("Verification process start success")
-                    completeTransition(expected, VerificationStateDocumentsToScanSelectData, callback, clearScan = true)
-                }
-                override fun onFailure(error: ApiError) {
-                    WDOLogger.e("Verification process start failed : ${error.e}")
-                    markCompleted(error, callback, expected)
-                }
-            },
-        )
     }
 
     private fun <T>guardProcessId(callback: (WDOResult<T, Fail>) -> Unit, snapshot: VerificationStateStore.Snapshot): String? {
@@ -1015,9 +1026,11 @@ class VerificationService(
         callback: (VerificationResult) -> Unit,
         clearScan: Boolean = false,
         requireCurrentScan: Boolean = clearScan,
+        nextStatus: IdentityVerificationStatus? = null,
+        nextPhase: VerificationPhase? = null,
     ) {
         stateEvents.post {
-            if (stateStore.advance(expected, clearScan, requireCurrentScan = requireCurrentScan)) {
+            if (stateStore.advance(expected, clearScan, requireCurrentScan = requireCurrentScan, nextStatus = nextStatus, nextPhase = nextPhase)) {
                 stateStore.refreshPoll()?.let(::fetchStatus)
                 markCompleted(state, callback)
             } else if (stateStore.isCurrent(expected)) {
