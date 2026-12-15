@@ -19,6 +19,7 @@ package com.wultra.android.digitalonboarding
 import com.wultra.android.digitalonboarding.log.WDOLogger
 import com.wultra.android.digitalonboarding.networking.model.Document
 import com.wultra.android.digitalonboarding.networking.model.IdentityVerificationStatus
+import com.wultra.android.digitalonboarding.networking.model.VerificationPhase
 import com.wultra.android.digitalonboarding.networking.model.VerificationStatusResponseData
 
 // Mutations and cache access are confined to the service's main-thread event queue.
@@ -29,6 +30,8 @@ internal class VerificationStateStore(
     data class Process(
         val serverData: VerificationService.ProcessServerData,
         val consentRequired: Boolean,
+        val status: IdentityVerificationStatus,
+        val phase: VerificationPhase?,
     ) {
         val id: String get() = serverData.processId
     }
@@ -98,6 +101,8 @@ internal class VerificationStateStore(
         val process = Process(
             VerificationService.ProcessServerData(response.processId, response.processType),
             response.consentRequired ?: true,
+            response.status,
+            response.phase,
         )
         val clearedScan = when (response.status) {
             IdentityVerificationStatus.FAILED,
@@ -106,10 +111,13 @@ internal class VerificationStateStore(
             IdentityVerificationStatus.ACCEPTED -> clearScanIfPresent(process.id)
             else -> false
         }
-        val processChanged = snapshot.process?.id != process.id
+        val previousProcess = snapshot.process
+        val processChanged = previousProcess?.id != process.id
+        val stateChanged = !processChanged &&
+            (previousProcess.status != process.status || previousProcess.phase != process.phase)
         val generation = snapshot.generation + if (processChanged) 1 else 0
         val scanGeneration = snapshot.scanGeneration + if (processChanged || clearedScan) 1 else 0
-        val restartGeneration = snapshot.restartGeneration + if (processChanged || clearedScan) 1 else 0
+        val restartGeneration = snapshot.restartGeneration + if (processChanged || clearedScan || stateChanged) 1 else 0
         snapshot = snapshot.copy(
             generation = generation,
             scanGeneration = scanGeneration,

@@ -863,18 +863,29 @@ class VerificationService(
      *
      * Note that state will be filled only when the error indicates state change.
      *
-     * @constructor
-     *
-     * @param reason Cause of the error.
+     * @property reason Cause of the error.
+     * @property state State of the verification for app to display.
      */
-    class Fail(val reason: ApiError): Exception() {
+    class Fail internal constructor(
+        val reason: ApiError,
         /** State of the verification for app to display */
-        val state: VerificationStateData? = when (reason.error) {
-            ApiErrorCode.ONBOARDING_FAILED -> VerificationStateEndstateData(EndstateReason.OTHER, rejectReason = null)
-            ApiErrorCode.IDENTITY_VERIFICATION_FAILED -> VerificationStateFailedData
-            ApiErrorCode.ONBOARDING_PROCESS_LIMIT_REACHED -> VerificationStateEndstateData(EndstateReason.LIMIT_REACHED, rejectReason = null)
-            ApiErrorCode.IDENTITY_PRESENCE_CHECK_LIMIT_REACHED, ApiErrorCode.IDENTITY_VERIFICATION_LIMIT_REACHED -> VerificationStateFailedData
-            else -> null
+        val state: VerificationStateData?,
+    ): Exception() {
+        /**
+         * @param reason Cause of the error.
+         */
+        constructor(reason: ApiError): this(reason, stateFor(reason))
+
+        internal fun withoutState(): Fail = if (state == null) this else Fail(reason, null)
+
+        private companion object {
+            fun stateFor(reason: ApiError): VerificationStateData? = when (reason.error) {
+                ApiErrorCode.ONBOARDING_FAILED -> VerificationStateEndstateData(EndstateReason.OTHER, rejectReason = null)
+                ApiErrorCode.IDENTITY_VERIFICATION_FAILED -> VerificationStateFailedData
+                ApiErrorCode.ONBOARDING_PROCESS_LIMIT_REACHED -> VerificationStateEndstateData(EndstateReason.LIMIT_REACHED, rejectReason = null)
+                ApiErrorCode.IDENTITY_PRESENCE_CHECK_LIMIT_REACHED, ApiErrorCode.IDENTITY_VERIFICATION_LIMIT_REACHED -> VerificationStateFailedData
+                else -> null
+            }
         }
     }
     /** PowerAuth instance cannot start the activation. */
@@ -888,7 +899,7 @@ class VerificationService(
 
     // Starts the verification process on backend.
     private fun startProcess(expected: VerificationStateStore.Snapshot, processId: String, callback: (VerificationResult) -> Unit) {
-        if (!stateStore.isCurrent(expected)) {
+        if (!stateStore.canPublishFailureState(expected)) {
             WDOLogger.w("Cannot start a previous verification process.")
             callback(WDOResult.failure(Fail(ApiError(ActivationMissingStatusException))))
             return
@@ -956,7 +967,7 @@ class VerificationService(
                 if (current) {
                     failure.state?.let { listener?.verificationStatusChanged(this, it) }
                 }
-                val result: VerificationStatusResult = WDOResult.failure(if (current) failure else Fail(error))
+                val result: VerificationStatusResult = WDOResult.failure(if (current) failure else Fail(error, state = null))
                 callbacks.forEach { it(result) }
             }
         }
@@ -968,9 +979,8 @@ class VerificationService(
         error: ApiError,
         callback: (VerificationStatusResult) -> Unit,
     ) {
-        val failure = Fail(error)
         if (!stateStore.isCurrent(request) || !stateStore.isCurrent(expected)) {
-            callback(WDOResult.failure(failure))
+            callback(WDOResult.failure(Fail(error, state = null)))
             return
         }
         resolveFailure(error) { resolvedFailure, inactiveActivation ->
@@ -982,13 +992,19 @@ class VerificationService(
                     return@post
                 }
                 val current = stateStore.isCurrent(request) && stateStore.isCurrent(expected)
-                if (current && stateStore.canPublishFailureState(expected)) {
+                val publishState = current && stateStore.canPublishFailureState(expected)
+                if (publishState) {
                     resolvedFailure.state?.let {
                         stateStore.refreshPoll()?.let(::fetchStatus)
                         listener?.verificationStatusChanged(this, it)
                     }
                 }
-                callback(WDOResult.failure(if (current) resolvedFailure else failure))
+                val deliveredFailure = when {
+                    publishState -> resolvedFailure
+                    current -> resolvedFailure.withoutState()
+                    else -> Fail(error, state = null)
+                }
+                callback(WDOResult.failure(deliveredFailure))
             }
         }
     }
@@ -1083,13 +1099,14 @@ class VerificationService(
             callback(WDOResult.failure(Fail(ApiError(ActivationMissingStatusException))))
             return
         }
-        if (stateStore.canPublishFailureState(expected)) {
+        val publishState = stateStore.canPublishFailureState(expected)
+        if (publishState) {
             failure.state?.let {
                 stateStore.refreshPoll()?.let(::fetchStatus)
                 listener?.verificationStatusChanged(this, it)
             }
         }
-        callback(WDOResult.failure(failure))
+        callback(WDOResult.failure(if (publishState) failure else failure.withoutState()))
     }
 
     private fun markCompleted(state: VerificationStateData, callback: (VerificationResult) -> Unit) {

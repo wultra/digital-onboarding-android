@@ -22,6 +22,15 @@ import com.wultra.android.digitalonboarding.networking.model.DocumentStatus
 import com.wultra.android.digitalonboarding.networking.model.IdentityVerificationStatus
 import com.wultra.android.digitalonboarding.networking.model.VerificationPhase
 import com.wultra.android.digitalonboarding.networking.model.VerificationStatusResponseData
+import com.wultra.android.powerauth.networking.data.StatusResponse
+import com.wultra.android.powerauth.networking.error.ApiError
+import com.wultra.android.powerauth.networking.error.ApiErrorCode
+import com.wultra.android.powerauth.networking.error.ApiHttpException
+import com.wultra.android.powerauth.networking.error.ErrorResponse
+import com.wultra.android.powerauth.networking.error.ErrorResponseObject
+import okhttp3.Protocol
+import okhttp3.Request
+import okhttp3.Response
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -338,6 +347,54 @@ class VerificationStateStoreTest {
         assertNull(store.applyStatus(newerPoll, response("process")))
         assertNull(store.snapshot.process)
         assertNull(store.readScan("process"))
+    }
+
+    @Test
+    fun serverPhaseChangeFencesPendingTransitionsEvenWhenScanCacheIsEmpty() {
+        val otpPoll = checkNotNull(store.joinPoll { })
+        store.applyStatus(otpPoll, response("process", VerificationPhase.OTP_VERIFICATION, IdentityVerificationStatus.VERIFICATION_PENDING))
+        val pendingOtp = store.snapshot
+        store.takeCallbacks(otpPoll)
+
+        val redundantPoll = checkNotNull(store.joinPoll { })
+        store.applyStatus(redundantPoll, response("process", VerificationPhase.OTP_VERIFICATION, IdentityVerificationStatus.VERIFICATION_PENDING))
+        store.takeCallbacks(redundantPoll)
+
+        assertTrue(store.canPublishFailureState(pendingOtp))
+        assertTrue(store.advance(pendingOtp, requireCurrentScan = false))
+
+        val completedPoll = checkNotNull(store.joinPoll { })
+        store.applyStatus(completedPoll, response("process", VerificationPhase.COMPLETED, IdentityVerificationStatus.ACCEPTED))
+
+        assertTrue(store.isCurrent(pendingOtp))
+        assertFalse(store.canPublishFailureState(pendingOtp))
+        assertFalse(store.advance(pendingOtp, requireCurrentScan = false))
+    }
+
+    @Test
+    fun supersededFailOmitsDerivedStateWhilePreservingReason() {
+        val httpResponse = Response.Builder()
+            .request(Request.Builder().url("https://example.com/status").build())
+            .protocol(Protocol.HTTP_1_1)
+            .code(400)
+            .message("Bad Request")
+            .build()
+        val error = ApiError(
+            ApiHttpException(
+                httpResponse,
+                ErrorResponse(
+                    ErrorResponseObject(ApiErrorCode.IDENTITY_VERIFICATION_FAILED.message, "Verification failed"),
+                    StatusResponse.Status.ERROR,
+                ),
+            )
+        )
+        val currentFail = VerificationService.Fail(error)
+        val supersededFail = currentFail.withoutState()
+
+        assertEquals(VerificationStateFailedData, currentFail.state)
+        assertNull(supersededFail.state)
+        assertEquals(error, supersededFail.reason)
+        assertNull(VerificationService.Fail(error, state = null).state)
     }
 
     private fun cachedFront(processId: String): String? =
