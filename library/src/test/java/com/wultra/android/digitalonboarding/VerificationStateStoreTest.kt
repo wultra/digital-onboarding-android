@@ -368,6 +368,9 @@ class VerificationStateStoreTest {
 
         assertTrue(store.isCurrent(pendingOtp))
         assertFalse(store.canPublishFailureState(pendingOtp))
+        assertFalse(store.isCurrentScan(pendingOtp))
+        assertFalse(store.selectScan(pendingOtp, scan("late-front")))
+        assertNull(store.readScan("process"))
         assertFalse(store.advance(pendingOtp, requireCurrentScan = false))
     }
 

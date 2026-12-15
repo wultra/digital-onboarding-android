@@ -68,7 +68,7 @@ internal class VerificationStateStore(
     fun isCurrent(expected: Snapshot): Boolean = snapshot.generation == expected.generation
 
     fun isCurrentScan(expected: Snapshot): Boolean =
-        isCurrent(expected) && snapshot.scanGeneration == expected.scanGeneration
+        canPublishFailureState(expected) && snapshot.scanGeneration == expected.scanGeneration
 
     fun canPublishFailureState(expected: Snapshot): Boolean =
         isCurrent(expected) && snapshot.restartGeneration == expected.restartGeneration
@@ -149,8 +149,7 @@ internal class VerificationStateStore(
     }
 
     fun advance(expected: Snapshot, clearScan: Boolean = false, reset: Boolean = false, requireCurrentScan: Boolean = clearScan): Boolean {
-        val current = canPublishFailureState(expected) &&
-            (!requireCurrentScan || isCurrentScan(expected))
+        val current = if (requireCurrentScan) isCurrentScan(expected) else canPublishFailureState(expected)
         if (!current) return false
         val process = snapshot.process
         if (clearScan && process != null) writeScan(process.id, null)
