@@ -26,7 +26,7 @@ import com.wultra.android.digitalonboarding.documentscanning.ActiveScanSession
 import com.wultra.android.digitalonboarding.documentscanning.CapturedDocument
 import com.wultra.android.digitalonboarding.documentscanning.CapturedSide
 import com.wultra.android.digitalonboarding.documentscanning.DocumentScanSessionStore
-import com.wultra.android.digitalonboarding.documentscanning.DocumentScanSnapshot
+import com.wultra.android.digitalonboarding.VerificationService.DocumentScanSelection
 import com.wultra.android.digitalonboarding.documentscanning.DocumentScanningBackend
 import com.wultra.android.digitalonboarding.documentscanning.DocumentScanningFlow
 import com.wultra.android.digitalonboarding.documentscanning.DocumentScanningSession
@@ -52,6 +52,7 @@ private const val JPEG_COMPRESSION_QUALITY = 90
  *
  * Fetch [VerificationService.status] and select document types first, then invoke this function
  * when the returned state is `SCAN_DOCUMENT`. The coroutine must be called on the main thread.
+ * If verification advances or the app replaces the selection during capture, the scan is not uploaded.
  *
  * @param activity Host activity used to launch the internal scanning screen.
  * @param configuration Provider-neutral scanner configuration.
@@ -70,7 +71,7 @@ suspend fun VerificationService.scanDocument(
 ): VerificationService.Success {
     val backend = VerificationServiceDocumentScanningBackend(this)
     val appContext = integrationAppContext
-    return DocumentScanningFlow(backend) { licenseKey, requestedDocumentType ->
+    return DocumentScanningFlow(backend, configuration.documents) { licenseKey, requestedDocumentType ->
         val sdkSettings = configuration.sdkSettings.toBlinkIdSdkSettings(licenseKey)
         val sdk = BlinkIdSdk.initializeSdk(appContext, sdkSettings).getOrThrow()
         BlinkIdDocumentScanningSession(
@@ -89,25 +90,22 @@ private class VerificationServiceDocumentScanningBackend(
     override fun acquire(): Boolean = service.tryAcquireIntegration()
     override fun release() = service.releaseIntegration()
 
-    override fun snapshot(): DocumentScanSnapshot? =
-        service.integrationDocumentScanSnapshot()?.let { (processId, document) ->
-            DocumentScanSnapshot(processId, document)
-        }
+    override fun snapshot(): DocumentScanSelection? = service.integrationDocumentScanSnapshot()
 
-    override suspend fun initialize(processId: String): WDOResult<String, VerificationService.Fail> =
+    override suspend fun initialize(selection: DocumentScanSelection): WDOResult<String, VerificationService.Fail> =
         suspendCancellableCoroutine { continuation ->
-            service.documentsInitSDKForProcess(processId, challenge = "") { result ->
+            service.documentsInitSDKForSelection(selection, challenge = "") { result ->
                 if (continuation.isActive) continuation.resume(result)
             }
         }
 
     override suspend fun submit(
-        processId: String,
+        selection: DocumentScanSelection,
         files: List<DocumentFile>,
         progress: (Double) -> Unit
     ): WDOResult<VerificationService.Success, VerificationService.Fail> =
         suspendCancellableCoroutine { continuation ->
-            service.documentsSubmitForProcess(processId, files, progress) { result ->
+            service.documentsSubmitForSelection(selection, files, progress) { result ->
                 if (continuation.isActive) continuation.resume(result)
             }
         }
@@ -147,7 +145,8 @@ private class BlinkIdDocumentScanningSession(
         return CapturedDocument(
             result = scanResult.toWdoResult(requestedDocumentType),
             recognizedType = recognizedType,
-            sides = sides
+            sides = sides,
+            recognizedCountry = scanResult.documentClassInfo?.isoAlpha3CountryCode
         )
     }
 
