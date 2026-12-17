@@ -310,10 +310,44 @@ verification.documentsInitSDK(token) { result ->
 
 ## Scanning a document
 
-When the state of the process is `SCAN_DOCUMENT` with the `VerificationScanProcess` parameter, you need to present a document scan UI to the user. This UI needs
-to guide through the scanning process - scanning one document after another and both sides (if the document requires so).
+When the state of the process is `SCAN_DOCUMENT` with the `VerificationScanProcess` parameter, you need to present a document scan UI to the user.
 
-The whole UI and document scanning process is up to you and the 3rd party library you choose to use.
+### Provider integration
+
+Add the optional document scanning module as described in [SDK Integration](SDK-Integration.md#optional-document-scanning).
+After `status()` returns `SCAN_DOCUMENT`, call `scanDocument()` from a main-thread coroutine:
+
+```kotlin
+import com.wultra.android.digitalonboarding.WDODocumentScanDecision
+import com.wultra.android.digitalonboarding.WDODocumentScanningConfiguration
+import com.wultra.android.digitalonboarding.WDODocumentScanningException
+import com.wultra.android.digitalonboarding.scanDocument
+
+try {
+    val result = verificationService.scanDocument(
+        activity = activity,
+        configuration = WDODocumentScanningConfiguration(),
+        onDocumentScanned = { scanResult ->
+            // Optionally inspect OCR fields before uploading
+            WDODocumentScanDecision.SUBMIT
+        },
+        onStatus = { status ->
+            // Update UI for license fetch, scanning, or upload progress
+        }
+    )
+    // Continue using result.state (typically PROCESSING / DOCUMENT_UPLOAD)
+} catch (e: WDODocumentScanningException) {
+    when (e.reason) {
+        WDODocumentScanningException.Reason.USER_CANCELLED -> { /* user backed out */ }
+        WDODocumentScanningException.Reason.DOCUMENT_MISMATCH -> { /* prompt user to scan the expected document */ }
+        else -> { /* inspect e.verificationFailure or refresh via status() */ }
+    }
+}
+```
+
+### Custom provider integration
+
+If you integrate your own scanning SDK (such as ZenID) instead of the optional module, guide the user through scanning one document after another (and both sides when required), and annotate calls to `documentsInitSDK` and `documentsSubmit` with `@OptIn(WDOCustomIntegrationApi::class)`.
 
 <!-- begin box warning -->
 This step is the most complicated in the process as you need to integrate this SDK, another document-scanning SDK, and integrate your server-side expected logic. To

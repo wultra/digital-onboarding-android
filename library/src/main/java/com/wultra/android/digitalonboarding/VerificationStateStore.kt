@@ -43,6 +43,7 @@ internal class VerificationStateStore(
         val process: Process? = null,
         val activationGeneration: Long = 0,
         val presenceCheckAttempt: VerificationService.PresenceCheckAttempt? = null,
+        val documentScan: Pair<String, ScannedDocument?>? = null,
     )
 
     class Poll(val revision: Long)
@@ -141,13 +142,14 @@ internal class VerificationStateStore(
             restartGeneration = restartGeneration,
             process = process,
             presenceCheckAttempt = presenceCheckAttempt,
+            documentScan = null,
         )
         return nextStep
     }
 
     fun beginRestart(processId: String) {
         pendingRestarts[processId] = (pendingRestarts[processId] ?: 0) + 1
-        clearPresenceEligibility()
+        clearIntegrationEligibility()
     }
 
     fun endRestart(processId: String) {
@@ -172,9 +174,10 @@ internal class VerificationStateStore(
                 restartGeneration = snapshot.restartGeneration + 1,
                 process = null,
                 presenceCheckAttempt = null,
+                documentScan = null,
             )
         } else {
-            clearPresenceEligibility()
+            clearIntegrationEligibility()
         }
         return true
     }
@@ -214,16 +217,19 @@ internal class VerificationStateStore(
                     restartGeneration = snapshot.restartGeneration + 1,
                     process = updatedProcess,
                     presenceCheckAttempt = null,
+                    documentScan = null,
                 )
             } else {
-                clearPresenceEligibility()
+                clearIntegrationEligibility()
             }
         }
         return true
     }
 
-    fun clearPresenceEligibility() {
-        if (snapshot.presenceCheckAttempt != null) snapshot = snapshot.copy(presenceCheckAttempt = null)
+    fun clearIntegrationEligibility() {
+        if (snapshot.presenceCheckAttempt != null || snapshot.documentScan != null) {
+            snapshot = snapshot.copy(presenceCheckAttempt = null, documentScan = null)
+        }
     }
 
     fun retireProcess(expected: Snapshot): Boolean {
@@ -243,7 +249,11 @@ internal class VerificationStateStore(
         if (!isCurrentScan(expected)) return false
         val processId = expected.process?.id ?: return false
         writeScan(processId, process)
-        snapshot = snapshot.copy(scanGeneration = snapshot.scanGeneration + 1, presenceCheckAttempt = null)
+        snapshot = snapshot.copy(
+            scanGeneration = snapshot.scanGeneration + 1,
+            presenceCheckAttempt = null,
+            documentScan = processId to process.nextDocumentToScan(),
+        )
         return true
     }
 
@@ -257,7 +267,7 @@ internal class VerificationStateStore(
         }
         cached.feed(documents)
         writeScan(processId, cached)
-        return when {
+        val state = when {
             documents.any { it.action() == DocumentAction.ERROR || !it.errors.isNullOrEmpty() } ->
                 VerificationStateScanDocumentData(cached)
             documents.isNotEmpty() && documents.all { it.action() == DocumentAction.PROCEED } -> {
@@ -275,6 +285,12 @@ internal class VerificationStateStore(
                 VerificationStateFailedData
             }
         }
+        snapshot = snapshot.copy(
+            documentScan = (state as? VerificationStateScanDocumentData)?.let {
+                processId to it.scanDocumentProcess.nextDocumentToScan()
+            },
+        )
+        return state
     }
 
     fun readScan(processId: String): VerificationScanProcess? {

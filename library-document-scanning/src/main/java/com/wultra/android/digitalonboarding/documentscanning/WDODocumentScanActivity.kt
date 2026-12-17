@@ -1,0 +1,120 @@
+/*
+ * Copyright 2026 Wultra s.r.o.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions
+ * and limitations under the License.
+ */
+
+package com.wultra.android.digitalonboarding.documentscanning
+
+import android.content.Context
+import android.content.Intent
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import com.microblink.blinkid.core.BlinkIdSdk
+import com.microblink.blinkid.core.session.BlinkIdScanningResult
+import com.microblink.blinkid.core.session.BlinkIdSessionSettings
+import com.microblink.blinkid.ux.BlinkIdCameraScanningScreen
+import com.microblink.blinkid.ux.UiSettings
+import com.microblink.blinkid.ux.camera.CameraSettings
+import com.microblink.blinkid.ux.settings.BlinkIdUxSettings
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.DisposableHandle
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+
+internal class ActiveScanSession(
+    val sdk: BlinkIdSdk,
+    val sessionSettings: BlinkIdSessionSettings,
+    val uxSettings: BlinkIdUxSettings,
+    val uiSettings: UiSettings,
+    val cameraSettings: CameraSettings,
+    val result: CompletableDeferred<BlinkIdScanningResult?>
+)
+
+internal object DocumentScanSessionStore {
+    private val sessions = ConcurrentHashMap<String, ActiveScanSession>()
+
+    fun put(session: ActiveScanSession): String {
+        val id = UUID.randomUUID().toString()
+        sessions[id] = session
+        return id
+    }
+
+    fun get(sessionId: String): ActiveScanSession? = sessions[sessionId]
+
+    fun remove(sessionId: String): ActiveScanSession? = sessions.remove(sessionId)
+}
+
+/**
+ * Internal Compose host Activity for BlinkID camera scanning.
+ *
+ * Survives configuration changes without terminating the active scan session; completes the
+ * session with `null` when finished without a scan result (e.g., Back press or cancellation).
+ */
+internal class WDODocumentScanActivity : ComponentActivity() {
+    private var sessionId: String? = null
+    private var completionHandle: DisposableHandle? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val id = intent.getStringExtra(EXTRA_SESSION_ID)
+        val session = id?.let(DocumentScanSessionStore::get)
+        if (session == null || session.result.isCompleted) {
+            finish()
+            return
+        }
+        sessionId = id
+        completionHandle = session.result.invokeOnCompletion {
+            runOnUiThread {
+                if (!isFinishing && !isDestroyed) {
+                    finish()
+                }
+            }
+        }
+        setContent {
+            BlinkIdCameraScanningScreen(
+                blinkIdSdk = session.sdk,
+                uxSettings = session.uxSettings,
+                uiSettings = session.uiSettings,
+                cameraSettings = session.cameraSettings,
+                sessionSettings = session.sessionSettings,
+                onScanningSuccess = { scanResult ->
+                    session.result.complete(scanResult)
+                    if (!isFinishing) finish()
+                },
+                onScanningCanceled = {
+                    session.result.complete(null)
+                    if (!isFinishing) finish()
+                }
+            )
+        }
+    }
+
+    override fun onDestroy() {
+        completionHandle?.dispose()
+        completionHandle = null
+        if (isFinishing) {
+            sessionId?.let(DocumentScanSessionStore::get)?.result?.complete(null)
+        }
+        super.onDestroy()
+    }
+
+    companion object {
+        private const val EXTRA_SESSION_ID = "com.wultra.android.digitalonboarding.documentscanning.SESSION_ID"
+
+        fun createIntent(context: Context, sessionId: String): Intent =
+            Intent(context, WDODocumentScanActivity::class.java)
+                .putExtra(EXTRA_SESSION_ID, sessionId)
+    }
+}

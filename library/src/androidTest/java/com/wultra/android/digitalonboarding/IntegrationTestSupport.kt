@@ -501,6 +501,7 @@ internal fun VerificationService.awaitDocumentsSetSelectedTypes(types: List<Docu
 }
 
 // Uploads document files for the current scan step.
+@OptIn(WDOCustomIntegrationApi::class)
 internal fun VerificationService.awaitDocumentsSubmit(files: List<DocumentFile>): VerificationService.Success {
     val result = awaitWdoResult { callback ->
         documentsSubmit(files, progressCallback = {}, callback = callback)
