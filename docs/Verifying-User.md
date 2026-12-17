@@ -317,6 +317,8 @@ When the state of the process is `SCAN_DOCUMENT` with the `VerificationScanProce
 Add the optional document scanning module as described in [SDK Integration](SDK-Integration.md#optional-document-scanning).
 After `status()` returns `SCAN_DOCUMENT`, call `scanDocument()` from a main-thread coroutine:
 
+Use the `ConfigurationResponseData` you loaded for the current process type as `processConfiguration` below. The scanner compares the configured and recognized ISO alpha-3 country codes case-insensitively before showing OCR results or uploading. It skips this check if either code is missing.
+
 ```kotlin
 import com.wultra.android.digitalonboarding.WDODocumentScanDecision
 import com.wultra.android.digitalonboarding.WDODocumentScanningConfiguration
@@ -326,7 +328,7 @@ import com.wultra.android.digitalonboarding.scanDocument
 try {
     val result = verificationService.scanDocument(
         activity = activity,
-        configuration = WDODocumentScanningConfiguration(),
+        configuration = WDODocumentScanningConfiguration(documents = processConfiguration.documents),
         onDocumentScanned = { scanResult ->
             // Optionally inspect OCR fields before uploading
             WDODocumentScanDecision.SUBMIT
@@ -339,6 +341,7 @@ try {
 } catch (e: WDODocumentScanningException) {
     when (e.reason) {
         WDODocumentScanningException.Reason.USER_CANCELLED -> { /* user backed out */ }
+        WDODocumentScanningException.Reason.COUNTRY_MISMATCH -> { /* ask for a document from the expected country */ }
         WDODocumentScanningException.Reason.DOCUMENT_MISMATCH -> { /* prompt user to scan the expected document */ }
         else -> { /* inspect e.verificationFailure or refresh via status() */ }
     }

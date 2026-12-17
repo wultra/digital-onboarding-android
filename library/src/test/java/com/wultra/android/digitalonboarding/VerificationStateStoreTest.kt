@@ -453,7 +453,7 @@ class VerificationStateStoreTest {
         val oldPoll = checkNotNull(store.joinPoll { })
         store.applyStatus(oldPoll, response("process"))
         assertTrue(store.selectScan(store.snapshot, VerificationScanProcess(listOf("ID_CARD"))))
-        assertEquals("ID_CARD", store.snapshot.documentScan?.second?.type)
+        assertEquals("ID_CARD", store.snapshot.documentScan?.document?.type)
 
         assertTrue(store.advance(store.snapshot, clearScan = true))
         val replacement = checkNotNull(store.refreshPoll())
@@ -463,8 +463,39 @@ class VerificationStateStoreTest {
         store.applyStatus(replacement, response("process"))
         store.writeScan("process", VerificationScanProcess(listOf("PASSPORT")))
         store.applyDocuments(replacement, "process", emptyList())
-        assertEquals("process", store.snapshot.documentScan?.first)
-        assertEquals("PASSPORT", store.snapshot.documentScan?.second?.type)
+        assertEquals("process", store.snapshot.documentScan?.processId)
+        assertEquals("PASSPORT", store.snapshot.documentScan?.document?.type)
+    }
+
+    @Test
+    fun unchangedStatusRefreshKeepsSelectionUntilServerAdvancesToNextDocument() {
+        val poll = checkNotNull(store.joinPoll { })
+        store.applyStatus(poll, response("process"))
+        assertTrue(store.selectScan(store.snapshot, VerificationScanProcess(listOf("ID_CARD", "PASSPORT"))))
+        val expected = store.snapshot
+        val selection = checkNotNull(expected.documentScan)
+
+        val refresh = checkNotNull(store.refreshPoll())
+        store.applyStatus(refresh, response("process"))
+        assertTrue(store.isCurrentScan(expected, selection))
+        store.applyDocuments(refresh, "process", emptyList())
+        assertTrue(store.isCurrentScan(expected, selection))
+
+        store.applyDocuments(refresh, "process", listOf(document("accepted-front")))
+        assertEquals("PASSPORT", store.snapshot.documentScan?.document?.type)
+        assertTrue(store.isCurrentScan(expected))
+        assertFalse(store.isCurrentScan(expected, selection))
+    }
+
+    @Test
+    fun reselectingSameDocumentTypeInvalidatesTheOriginalSelection() {
+        val poll = checkNotNull(store.joinPoll { })
+        store.applyStatus(poll, response("process"))
+        assertTrue(store.selectScan(store.snapshot, VerificationScanProcess(listOf("ID_CARD"))))
+        val original = checkNotNull(store.snapshot.documentScan)
+
+        assertTrue(store.selectScan(store.snapshot, VerificationScanProcess(listOf("ID_CARD"))))
+        assertFalse(store.isCurrentScan(store.snapshot, original))
     }
 
     private fun cachedFront(processId: String): String? =

@@ -18,6 +18,7 @@ package com.wultra.android.digitalonboarding
 
 import androidx.annotation.ColorInt
 import androidx.annotation.StringRes
+import com.wultra.android.digitalonboarding.networking.model.ConfigurationDocuments
 
 /**
  * Configuration for [VerificationService.scanDocument].
@@ -29,7 +30,9 @@ class WDODocumentScanningConfiguration(
     val sessionSettings: SessionSettings = SessionSettings(),
     val uxSettings: UxSettings = UxSettings(),
     val uiSettings: UiSettings = UiSettings(),
-    val cameraSettings: CameraSettings = CameraSettings()
+    val cameraSettings: CameraSettings = CameraSettings(),
+    /** Document requirements from the current process configuration, used to check issuing countries. */
+    val documents: ConfigurationDocuments? = null
 ) {
     /** Timeout settings for SDK resource downloads. */
     class RequestTimeout(

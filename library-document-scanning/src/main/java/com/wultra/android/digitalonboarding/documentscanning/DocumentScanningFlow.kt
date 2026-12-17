@@ -10,8 +10,9 @@ package com.wultra.android.digitalonboarding.documentscanning
 
 import com.wultra.android.digitalonboarding.DocumentFile
 import com.wultra.android.digitalonboarding.DocumentSide
-import com.wultra.android.digitalonboarding.ScannedDocument
 import com.wultra.android.digitalonboarding.VerificationService
+import com.wultra.android.digitalonboarding.VerificationService.DocumentScanSelection
+import com.wultra.android.digitalonboarding.networking.model.ConfigurationDocuments
 import com.wultra.android.digitalonboarding.WDODocumentScanDecision
 import com.wultra.android.digitalonboarding.WDODocumentScanningException
 import com.wultra.android.digitalonboarding.WDODocumentScanningStatus
@@ -22,23 +23,22 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
-internal data class DocumentScanSnapshot(val processId: String, val document: ScannedDocument?)
-
 internal data class CapturedSide(val side: DocumentSide, val jpeg: ByteArray)
 
 internal data class CapturedDocument<R>(
     val result: R,
     val recognizedType: String?,
-    val sides: List<CapturedSide>
+    val sides: List<CapturedSide>,
+    val recognizedCountry: String? = null
 )
 
 internal interface DocumentScanningBackend {
     fun acquire(): Boolean
     fun release()
-    fun snapshot(): DocumentScanSnapshot?
-    suspend fun initialize(processId: String): WDOResult<String, VerificationService.Fail>
+    fun snapshot(): DocumentScanSelection?
+    suspend fun initialize(selection: DocumentScanSelection): WDOResult<String, VerificationService.Fail>
     suspend fun submit(
-        processId: String,
+        selection: DocumentScanSelection,
         files: List<DocumentFile>,
         progress: (Double) -> Unit
     ): WDOResult<VerificationService.Success, VerificationService.Fail>
@@ -51,6 +51,7 @@ internal interface DocumentScanningSession<R> {
 
 internal class DocumentScanningFlow<R>(
     private val backend: DocumentScanningBackend,
+    private val documents: ConfigurationDocuments? = null,
     private val createSession: suspend (String, String) -> DocumentScanningSession<R>
 ) {
     suspend fun run(
@@ -72,20 +73,24 @@ internal class DocumentScanningFlow<R>(
         try {
             val snapshot = backend.snapshot() ?: fail(WDODocumentScanningException.Reason.INVALID_STATE)
             val document = snapshot.document ?: fail(WDODocumentScanningException.Reason.MISSING_DOCUMENT_TO_SCAN)
+            val expectedType = normalizeDocumentType(document.type)
+            val expectedCountry = documents?.groups?.asSequence()
+                ?.flatMap { it.items.asSequence() }
+                ?.firstOrNull { normalizeDocumentType(it.type) == expectedType }
+                ?.country
 
-            fun checkProcess() {
-                val current = backend.snapshot()
-                if (current?.processId != snapshot.processId || current.document?.type != document.type) {
+            fun checkSelection() {
+                if (backend.snapshot() !== snapshot) {
                     fail(WDODocumentScanningException.Reason.INVALID_STATE)
                 }
             }
 
             progress?.invoke(WDODocumentScanningStatus.RetrievingLicense)
             currentCoroutineContext().ensureActive()
-            checkProcess()
+            checkSelection()
             val initialized = try {
                 // The callback API cannot cancel a request after it has been dispatched.
-                withContext(NonCancellable) { backend.initialize(snapshot.processId) }
+                withContext(NonCancellable) { backend.initialize(snapshot) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -95,9 +100,9 @@ internal class DocumentScanningFlow<R>(
             currentCoroutineContext().ensureActive()
             val license = initialized.success?.takeIf { it.isNotBlank() }
                 ?: fail(WDODocumentScanningException.Reason.LICENSE_RETRIEVAL_FAILED, initialized.failure)
-            currentCoroutineContext().ensureActive()
-            checkProcess()
             progress?.invoke(WDODocumentScanningStatus.InitializingSDK)
+            currentCoroutineContext().ensureActive()
+            checkSelection()
             val session = try {
                 createSession(license, document.type)
             } catch (e: CancellationException) {
@@ -110,9 +115,9 @@ internal class DocumentScanningFlow<R>(
                 )
             }
             val capture = try {
-                currentCoroutineContext().ensureActive()
-                checkProcess()
                 progress?.invoke(WDODocumentScanningStatus.Scanning)
+                currentCoroutineContext().ensureActive()
+                checkSelection()
                 try {
                     session.scan() ?: cancel()
                 } catch (e: CancellationException) {
@@ -132,26 +137,32 @@ internal class DocumentScanningFlow<R>(
             }
 
             currentCoroutineContext().ensureActive()
-            checkProcess()
+            checkSelection()
             if (capture.recognizedType != null &&
-                normalizeDocumentType(capture.recognizedType) != normalizeDocumentType(document.type)
+                normalizeDocumentType(capture.recognizedType) != expectedType
             ) {
                 fail(WDODocumentScanningException.Reason.DOCUMENT_MISMATCH)
             }
+            val recognizedCountry = capture.recognizedCountry
+            if (!expectedCountry.isNullOrEmpty() && !recognizedCountry.isNullOrEmpty() &&
+                !expectedCountry.equals(recognizedCountry, ignoreCase = true)
+            ) {
+                fail(WDODocumentScanningException.Reason.COUNTRY_MISMATCH)
+            }
             if (onDocumentScanned?.invoke(capture.result) == WDODocumentScanDecision.CANCEL) cancel()
             currentCoroutineContext().ensureActive()
-            checkProcess()
+            checkSelection()
             if (capture.sides.isEmpty() || capture.sides.any { it.jpeg.isEmpty() }) {
                 fail(WDODocumentScanningException.Reason.MISSING_CAPTURED_IMAGES)
             }
             val files = capture.sides.map { DocumentFile(document, it.jpeg, side = it.side) }
             progress?.invoke(WDODocumentScanningStatus.UploadingDocuments(0.0))
             currentCoroutineContext().ensureActive()
-            checkProcess()
+            checkSelection()
             val uploaded = try {
                 // The callback API cannot cancel an upload after it has been dispatched.
                 withContext(NonCancellable) {
-                    backend.submit(snapshot.processId, files) {
+                    backend.submit(snapshot, files) {
                         progress?.invoke(WDODocumentScanningStatus.UploadingDocuments(it))
                     }
                 }
