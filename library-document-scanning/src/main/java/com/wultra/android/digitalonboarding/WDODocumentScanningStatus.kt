@@ -34,7 +34,8 @@ class WDODocumentScanningException(
         MISSING_CAPTURED_IMAGES,
         USER_CANCELLED,
         DOCUMENT_UPLOAD_FAILED,
-        VENDOR_ERROR
+        VENDOR_ERROR,
+        COUNTRY_MISMATCH
     }
 }
 
