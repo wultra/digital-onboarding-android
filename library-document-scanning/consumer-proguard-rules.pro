@@ -1,0 +1,2 @@
+-keep class com.wultra.android.digitalonboarding.documentscanning.WDODocumentScanActivity { *; }
+-keepnames class com.microblink.**

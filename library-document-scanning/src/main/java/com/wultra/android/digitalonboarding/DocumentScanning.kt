@@ -1,0 +1,174 @@
+/*
+ * Copyright 2026 Wultra s.r.o.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions
+ * and limitations under the License.
+ */
+
+package com.wultra.android.digitalonboarding
+
+import android.graphics.Bitmap
+import androidx.activity.ComponentActivity
+import androidx.annotation.MainThread
+import com.microblink.blinkid.core.BlinkIdSdk
+import com.microblink.blinkid.core.result.ScanningSide
+import com.microblink.blinkid.core.session.BlinkIdScanningResult
+import com.wultra.android.digitalonboarding.documentscanning.ActiveScanSession
+import com.wultra.android.digitalonboarding.documentscanning.CapturedDocument
+import com.wultra.android.digitalonboarding.documentscanning.CapturedSide
+import com.wultra.android.digitalonboarding.documentscanning.DocumentScanSessionStore
+import com.wultra.android.digitalonboarding.documentscanning.DocumentScanSnapshot
+import com.wultra.android.digitalonboarding.documentscanning.DocumentScanningBackend
+import com.wultra.android.digitalonboarding.documentscanning.DocumentScanningFlow
+import com.wultra.android.digitalonboarding.documentscanning.DocumentScanningSession
+import com.wultra.android.digitalonboarding.documentscanning.WDODocumentScanActivity
+import com.wultra.android.digitalonboarding.documentscanning.toBlinkIdCameraSettings
+import com.wultra.android.digitalonboarding.documentscanning.toBlinkIdSdkSettings
+import com.wultra.android.digitalonboarding.documentscanning.toBlinkIdSessionSettings
+import com.wultra.android.digitalonboarding.documentscanning.toBlinkIdUiSettings
+import com.wultra.android.digitalonboarding.documentscanning.toBlinkIdUxSettings
+import com.wultra.android.digitalonboarding.documentscanning.toWdoDocumentType
+import com.wultra.android.digitalonboarding.documentscanning.toWdoResult
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
+import kotlin.coroutines.resume
+
+private const val JPEG_COMPRESSION_QUALITY = 90
+
+/**
+ * Runs a document scan for the next pending document and uploads the captured sides.
+ *
+ * Fetch [VerificationService.status] and select document types first, then invoke this function
+ * when the returned state is `SCAN_DOCUMENT`. The coroutine must be called on the main thread.
+ *
+ * @param activity Host activity used to launch the internal scanning screen.
+ * @param configuration Provider-neutral scanner configuration.
+ * @param onDocumentScanned Optional hook invoked with extracted OCR data before upload. Return
+ * [WDODocumentScanDecision.SUBMIT] to upload or [WDODocumentScanDecision.CANCEL] to abort.
+ * @param progressCallback Optional progress listener.
+ * @throws WDODocumentScanningException if the scan or upload cannot complete.
+ */
+@MainThread
+@OptIn(WDOCustomIntegrationApi::class)
+suspend fun VerificationService.scanDocument(
+    activity: ComponentActivity,
+    configuration: WDODocumentScanningConfiguration = WDODocumentScanningConfiguration(),
+    onDocumentScanned: (suspend (WDODocumentScanResult) -> WDODocumentScanDecision)? = null,
+    progressCallback: ((WDODocumentScanningStatus) -> Unit)? = null
+): VerificationService.Success {
+    val backend = VerificationServiceDocumentScanningBackend(this)
+    val appContext = integrationAppContext
+    return DocumentScanningFlow(backend) { licenseKey, requestedDocumentType ->
+        val sdkSettings = configuration.sdkSettings.toBlinkIdSdkSettings(licenseKey)
+        val sdk = BlinkIdSdk.initializeSdk(appContext, sdkSettings).getOrThrow()
+        BlinkIdDocumentScanningSession(
+            activity = activity,
+            sdk = sdk,
+            configuration = configuration,
+            requestedDocumentType = requestedDocumentType
+        )
+    }.run(onDocumentScanned, progressCallback)
+}
+
+@OptIn(WDOCustomIntegrationApi::class)
+private class VerificationServiceDocumentScanningBackend(
+    private val service: VerificationService
+) : DocumentScanningBackend {
+    override fun acquire(): Boolean = service.tryAcquireIntegration()
+    override fun release() = service.releaseIntegration()
+
+    override fun snapshot(): DocumentScanSnapshot? =
+        service.integrationDocumentScanSnapshot()?.let { (processId, document) ->
+            DocumentScanSnapshot(processId, document)
+        }
+
+    override suspend fun initialize(processId: String): WDOResult<String, VerificationService.Fail> =
+        suspendCancellableCoroutine { continuation ->
+            service.documentsInitSDKForProcess(processId, challenge = "") { result ->
+                if (continuation.isActive) continuation.resume(result)
+            }
+        }
+
+    override suspend fun submit(
+        processId: String,
+        files: List<DocumentFile>,
+        progress: (Double) -> Unit
+    ): WDOResult<VerificationService.Success, VerificationService.Fail> =
+        suspendCancellableCoroutine { continuation ->
+            service.documentsSubmitForProcess(processId, files, progress) { result ->
+                if (continuation.isActive) continuation.resume(result)
+            }
+        }
+}
+
+private class BlinkIdDocumentScanningSession(
+    private val activity: ComponentActivity,
+    private val sdk: BlinkIdSdk,
+    private val configuration: WDODocumentScanningConfiguration,
+    private val requestedDocumentType: DocumentType
+) : DocumentScanningSession<WDODocumentScanResult> {
+    override suspend fun scan(): CapturedDocument<WDODocumentScanResult>? {
+        val deferred = CompletableDeferred<BlinkIdScanningResult?>()
+        val activeSession = ActiveScanSession(
+            sdk = sdk,
+            sessionSettings = configuration.sessionSettings.toBlinkIdSessionSettings(),
+            uxSettings = configuration.uxSettings.toBlinkIdUxSettings(),
+            uiSettings = configuration.uiSettings.toBlinkIdUiSettings(),
+            cameraSettings = configuration.cameraSettings.toBlinkIdCameraSettings(),
+            result = deferred
+        )
+        val sessionId = DocumentScanSessionStore.put(activeSession)
+        val scanResult = try {
+            withContext(Dispatchers.Main.immediate) {
+                activity.startActivity(WDODocumentScanActivity.createIntent(activity, sessionId))
+            }
+            deferred.await()
+        } finally {
+            DocumentScanSessionStore.remove(sessionId)
+            deferred.cancel()
+        } ?: return null
+
+        val sides = withContext(Dispatchers.Default) {
+            extractCapturedSides(scanResult)
+        }
+        val recognizedType = scanResult.documentClassInfo?.documentType?.id?.toWdoDocumentType()
+        return CapturedDocument(
+            result = scanResult.toWdoResult(requestedDocumentType),
+            recognizedType = recognizedType,
+            sides = sides
+        )
+    }
+
+    override suspend fun close() {
+        runCatching { sdk.close() }
+    }
+
+    private fun extractCapturedSides(result: BlinkIdScanningResult): List<CapturedSide> {
+        val mappings = listOf(
+            ScanningSide.First to DocumentSide.FRONT,
+            ScanningSide.Second to DocumentSide.BACK
+        )
+        return mappings.mapNotNull { (scanningSide, documentSide) ->
+            val bitmap = result.inputImage(scanningSide)?.bitmap ?: return@mapNotNull null
+            CapturedSide(documentSide, encodeJpeg(bitmap))
+        }
+    }
+
+    private fun encodeJpeg(bitmap: Bitmap): ByteArray {
+        val output = ByteArrayOutputStream()
+        bitmap.compress(Bitmap.CompressFormat.JPEG, JPEG_COMPRESSION_QUALITY, output)
+        return output.toByteArray()
+    }
+}

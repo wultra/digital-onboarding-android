@@ -40,6 +40,22 @@ implementation("com.wultra.android.digitalonboarding:wultra-digital-onboarding-l
 
 You don't need a separate iProov dependency. See [Presence Check](Presence-Check.md) for backend prerequisites and usage. If you already use the [legacy app-managed flow](App-Managed-Presence-Check.md), you don't need the liveness module. Check your provider's Android requirements.
 
+## Optional document scanning
+
+The document scanning module supports Android 9 (API level 28) or newer and pulls in Microblink BlinkID from Maven Central as a runtime dependency.
+Applications that use only the core SDK do not download BlinkID or Jetpack Compose.
+
+Add the module using the same version as the core SDK:
+
+```kotlin
+implementation("com.wultra.android.digitalonboarding:wultra-digital-onboarding-document-scanning:VERSION_DEFINITION")
+```
+
+The backend must be configured for BlinkID. Applications using another provider (for example ZenID) can continue to
+integrate it themselves using the opt-in low-level document-scanning APIs (`documentsInitSDK` and `documentsSubmit`).
+Include only one document-scanning provider module per application. Each provider module exposes the
+extension in `com.wultra.android.digitalonboarding`, but its configuration parameters may differ.
+
 ## Read next
 
 - [Process Configuration](Process-Configuration.md)

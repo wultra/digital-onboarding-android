@@ -448,6 +448,25 @@ class VerificationStateStoreTest {
         assertTrue(store.snapshot.presenceCheckEligible)
     }
 
+    @Test
+    fun lateDocumentsCannotRestoreScanEligibilityAfterRestart() {
+        val oldPoll = checkNotNull(store.joinPoll { })
+        store.applyStatus(oldPoll, response("process"))
+        assertTrue(store.selectScan(store.snapshot, VerificationScanProcess(listOf("ID_CARD"))))
+        assertEquals("ID_CARD", store.snapshot.documentScan?.second?.type)
+
+        assertTrue(store.advance(store.snapshot, clearScan = true))
+        val replacement = checkNotNull(store.refreshPoll())
+        assertNull(store.applyDocuments(oldPoll, "process", emptyList()))
+        assertNull(store.snapshot.documentScan)
+
+        store.applyStatus(replacement, response("process"))
+        store.writeScan("process", VerificationScanProcess(listOf("PASSPORT")))
+        store.applyDocuments(replacement, "process", emptyList())
+        assertEquals("process", store.snapshot.documentScan?.first)
+        assertEquals("PASSPORT", store.snapshot.documentScan?.second?.type)
+    }
+
     private fun cachedFront(processId: String): String? =
         store.readScan(processId)?.documents?.single()?.originalDocumentIdFor(DocumentSide.FRONT)
 

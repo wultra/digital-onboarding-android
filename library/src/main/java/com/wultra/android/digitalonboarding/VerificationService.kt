@@ -124,6 +124,10 @@ class VerificationService(
         if (it.presenceCheckEligible) it.process?.id else null
     }
 
+    /** Snapshot of the selected document and process for an optional scanning integration. */
+    @WDOCustomIntegrationApi
+    fun integrationDocumentScanSnapshot(): Pair<String, ScannedDocument?>? = stateStore.snapshot.documentScan
+
     /** Acquire the exclusive guard shared by optional integration modules. */
     @WDOCustomIntegrationApi
     fun tryAcquireIntegration(): Boolean = integrationInProgress.compareAndSet(false, true)
@@ -357,18 +361,29 @@ class VerificationService(
      * @param challenge SDK generated challenge for the server
      * @param callback Callback with the token for the SDK.
      */
+    @WDOCustomIntegrationApi
     fun documentsInitSDK(challenge: String, callback: (WDOResult<String, Fail>) -> Unit) {
 
         val expected = stateStore.snapshot
         val processId = guardProcessId(callback, expected) ?: return
+        initDocumentSDK(expected, processId, challenge, callback)
+    }
 
+    /** Initialize the document SDK for the process captured by an integration. */
+    @WDOCustomIntegrationApi
+    fun documentsInitSDKForProcess(processId: String, challenge: String, callback: (WDOResult<String, Fail>) -> Unit) {
+        val expected = stateStore.snapshot
+        if (!guardDocumentScanProcess(expected, processId, callback)) return
+        initDocumentSDK(expected, processId, challenge, callback)
+    }
+
+    private fun initDocumentSDK(expected: VerificationStateStore.Snapshot, processId: String, challenge: String, callback: (WDOResult<String, Fail>) -> Unit) {
         api.initScanSDK(
             processId,
             challenge,
             object : IApiCallResponseListener<SDKInitResponse> {
                 override fun onSuccess(result: SDKInitResponse) {
                     WDOLogger.i("documentsInitSDK success")
-                    WDOLogger.d("documentsInitSDK success token: ${result.responseObject.attributes.responseToken}")
                     markCompleted(result.responseObject.attributes.responseToken, callback)
                 }
 
@@ -409,9 +424,29 @@ class VerificationService(
      * @param progressCallback Upload progress callback. (Not working at the moment)
      * @param callback Callback with the result.
      */
+    @WDOCustomIntegrationApi
     fun documentsSubmit(files: List<DocumentFile>, progressCallback: (Double) -> Unit, callback: (VerificationResult) -> Unit) {
         val expected = stateStore.snapshot
         val processId = guardProcessId(callback, expected) ?: return
+        enqueueDocumentSubmission(expected, processId, files, callback)
+    }
+
+    /** Submit scanned documents for the process captured by an integration. */
+    @WDOCustomIntegrationApi
+    fun documentsSubmitForProcess(processId: String, files: List<DocumentFile>, progressCallback: (Double) -> Unit, callback: (VerificationResult) -> Unit) {
+        val expected = stateStore.snapshot
+        if (!guardDocumentScanProcess(expected, processId, callback)) return
+        enqueueDocumentSubmission(expected, processId, files, callback)
+    }
+
+    private fun <T> guardDocumentScanProcess(expected: VerificationStateStore.Snapshot, processId: String, callback: (WDOResult<T, Fail>) -> Unit): Boolean {
+        if (expected.documentScan?.first == processId) return true
+        WDOLogger.w("Ignoring document scan for a process that is no longer eligible.")
+        callback(WDOResult.failure(Fail(ApiError(ActivationMissingStatusException))))
+        return false
+    }
+
+    private fun enqueueDocumentSubmission(expected: VerificationStateStore.Snapshot, processId: String, files: List<DocumentFile>, callback: (VerificationResult) -> Unit) {
         val selectedFiles = files.toList()
         stateEvents.post {
             if (!stateStore.isCurrentScan(expected)) {
@@ -1031,7 +1066,7 @@ class VerificationService(
                 val current = stateStore.canPublishPollFailure(poll, expected)
                 if (current) {
                     failure.state?.let {
-                        stateStore.clearPresenceEligibility()
+                        stateStore.clearIntegrationEligibility()
                         listener?.verificationStatusChanged(this, it)
                     }
                 }
@@ -1063,7 +1098,7 @@ class VerificationService(
                 val publishState = current && stateStore.canPublishFailureState(expected)
                 if (publishState) {
                     resolvedFailure.state?.let {
-                        stateStore.clearPresenceEligibility()
+                        stateStore.clearIntegrationEligibility()
                         stateStore.refreshPoll()?.let(::fetchStatus)
                         listener?.verificationStatusChanged(this, it)
                     }
@@ -1173,7 +1208,7 @@ class VerificationService(
         val publishState = stateStore.canPublishFailureState(expected)
         if (publishState) {
             failure.state?.let {
-                stateStore.clearPresenceEligibility()
+                stateStore.clearIntegrationEligibility()
                 stateStore.refreshPoll()?.let(::fetchStatus)
                 listener?.verificationStatusChanged(this, it)
             }
