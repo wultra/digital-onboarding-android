@@ -38,7 +38,7 @@ data class WDODocumentDate(
     val successfullyParsed: Boolean = false
 )
 
-/** Classification metadata of the scanned document. */
+/** Classification metadata of the scanned document. Fields can be absent when recognition is inconclusive. */
 data class WDODocumentClassInfo(
     val documentType: String? = null,
     val region: String? = null,
@@ -182,7 +182,7 @@ data class WDODocumentSideScanResult(
 /** Provider-neutral OCR result returned to the optional `onDocumentScanned` hook. */
 data class WDODocumentScanResult(
     val requestedDocumentType: DocumentType,
-    val documentClassInfo: WDODocumentClassInfo? = null,
+    val documentClassInfo: WDODocumentClassInfo = WDODocumentClassInfo(),
     val firstName: WDODocumentText? = null,
     val lastName: WDODocumentText? = null,
     val fullName: WDODocumentText? = null,
