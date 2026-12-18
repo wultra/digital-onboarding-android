@@ -2,6 +2,12 @@
 
 ## TBA
 
+- Fixed a race where delayed verification responses could overwrite or clear saved document scan progress. Overlapping status calls now share a refresh.
+- Added an optional liveness verification module.
+- **⚠️ BREAKING**: Kotlin callers of `VerificationService.presenceCheckInit()` and `VerificationService.presenceCheckSubmit()` now require `@OptIn(WDOCustomIntegrationApi::class)`.
+
+## 3.2.0
+
 - Updated to `PowerAuth SDK v2.1.0` and `Networking SDK for Android v3.0.0` ([#100](https://github.com/wultra/digital-onboarding-android/issues/100))
 
 ## 3.1.1
