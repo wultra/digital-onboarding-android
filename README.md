@@ -24,10 +24,10 @@ Elevate your standard device activation, user login, and request signing scenari
 
 ### Minimal requirements
 
-| Requuirement |      Value                     |  
-|--------------|--------------------------------|
-| Min. system  |  __Android 9__ (API level 28)  | 
-| Integration  |  __MavenCentral__              | 
+- **Core SDK:** Android 9+ (API 28).
+- **SDK-managed presence check:** Android 10+ (API 29).
+
+See [SDK Integration](docs/SDK-Integration.md) for Gradle setup. If your app [manages capture directly](docs/App-Managed-Presence-Check.md), check your provider's Android requirements as well.
 
 ### Other resources
 
@@ -45,11 +45,9 @@ Given the unique characteristics of each customer system, the utilization of thi
 
 ## Document OCR and face verification
 
-We seamlessly incorporate industry-leading solutions for document scanning, ensuring versatility and effectiveness in your operations.
+Use the [SDK-managed presence check](docs/Presence-Check.md) for liveness verification.
 
-- iProov for genuine presence
-- Innovatrics for document scanning and genuine presence
-- ZenID for document scanning
+Document scanning solutions include Innovatrics and ZenID.
 
 Our dedicated technical and sales representatives are available to guide you in selecting the optimal solution that aligns perfectly with your needs.
 
