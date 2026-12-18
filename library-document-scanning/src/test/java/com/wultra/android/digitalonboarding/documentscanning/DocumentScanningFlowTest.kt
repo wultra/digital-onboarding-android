@@ -26,6 +26,7 @@ import com.wultra.android.digitalonboarding.networking.model.ConfigurationDocume
 import com.wultra.android.digitalonboarding.networking.model.ConfigurationDocuments
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -121,6 +122,32 @@ class DocumentScanningFlowTest {
         assertTrue(session.closed)
         assertFalse(backend.acquired)
         assertTrue(statuses.last() is WDODocumentScanningStatus.Finished)
+    }
+
+    @Test
+    fun `OCR review waits for confirmation before uploading and returns the next state`() = runTest {
+        val backend = Backend()
+        val session = Session()
+        val flow = DocumentScanningFlow(backend) { _, _ -> session }
+        val decision = CompletableDeferred<WDODocumentScanDecision>()
+
+        val scan = async(start = CoroutineStart.UNDISPATCHED) {
+            flow.run(
+                onDocumentScanned = { result ->
+                    assertEquals("result", result)
+                    decision.await()
+                },
+                progress = null
+            )
+        }
+
+        assertTrue(session.closed)
+        assertEquals(0, backend.submissions)
+        decision.complete(WDODocumentScanDecision.SUBMIT)
+
+        val state = scan.await().state as VerificationStateProcessingData
+        assertEquals(1, backend.submissions)
+        assertEquals(ProcessingItem.DOCUMENT_UPLOAD, state.processingItem)
     }
 
     @Test
@@ -224,8 +251,8 @@ class DocumentScanningFlowTest {
     )
 
     @Test
-    fun `multi-side scan submits front and back files for selected document`() = runTest {
-        val document = ScannedDocument("ID_CARD")
+    fun `multi-side re-upload preserves the original server ID for each side`() = runTest {
+        val document = ScanTestDocuments.rejectedIdCard("original-front", "original-back")
         val backend = Backend().apply {
             snapshot = DocumentScanSelection("process", document)
         }
@@ -245,8 +272,10 @@ class DocumentScanningFlowTest {
         assertEquals(2, submitted.size)
         assertEquals("ID_CARD", submitted[0].type)
         assertEquals(DocumentSide.FRONT, submitted[0].side)
+        assertEquals("original-front", submitted[0].originalDocumentId)
         assertEquals("ID_CARD", submitted[1].type)
         assertEquals(DocumentSide.BACK, submitted[1].side)
+        assertEquals("original-back", submitted[1].originalDocumentId)
     }
 
     @Test

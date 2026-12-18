@@ -361,7 +361,7 @@ internal fun DocumentTypeId.toWdoDocumentType(): String? = when (this) {
 internal fun BlinkIdScanningResult.toWdoResult(requestedDocumentType: DocumentType): WDODocumentScanResult =
     WDODocumentScanResult(
         requestedDocumentType = requestedDocumentType,
-        documentClassInfo = documentClassInfo?.toWdoClassInfo(),
+        documentClassInfo = documentClassInfo?.toWdoClassInfo() ?: WDODocumentClassInfo(),
         firstName = firstName?.toWdoText(),
         lastName = lastName?.toWdoText(),
         fullName = fullName?.toWdoText(),
