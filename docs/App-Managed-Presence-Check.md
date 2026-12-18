@@ -1,6 +1,6 @@
-# Legacy: App-Managed Presence Check
+# App-managed presence check
 
-Use this guide if your app integrates a presence-check provider directly. The recommended path is the [SDK-managed presence check](Presence-Check.md). **Legacy** describes the integration recommendation, not an API deprecation or removal.
+Use this guide if your app integrates a presence-check provider directly. For new integrations, we recommend the [SDK-managed presence check](Presence-Check.md).
 
 Add or keep your provider SDK dependency and make sure your onboarding backend is configured for that provider. You do not need the liveness verification module. Before implementing capture, confirm which initialization attributes your backend returns, how the provider SDK uses them, and which capture outcomes your backend expects you to submit.
 
