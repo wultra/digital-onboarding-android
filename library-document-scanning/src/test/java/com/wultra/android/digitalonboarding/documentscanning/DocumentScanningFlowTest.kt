@@ -223,7 +223,7 @@ class DocumentScanningFlowTest {
         val backend = Backend()
         val session = Session()
         session.captured = session.captured?.copy(recognizedCountry = "SVK")
-        val flow = DocumentScanningFlow(backend, passportRequirements("CZE")) { _, _ -> session }
+        val flow = DocumentScanningFlow(backend, passportRequirements("CZE", "DEU")) { _, _ -> session }
 
         expectFailure(WDODocumentScanningException.Reason.COUNTRY_MISMATCH) {
             flow.run({ error("Mismatched scan must not reach OCR review") }, null)
@@ -245,9 +245,22 @@ class DocumentScanningFlowTest {
         }
     }
 
-    private fun passportRequirements(country: String?) = ConfigurationDocuments(
+    @Test
+    fun `later groups can allow a different issuing country or any country`() = runTest {
+        for (alternate in listOf("SVK", null)) {
+            val backend = Backend()
+            val session = Session()
+            session.captured = session.captured?.copy(recognizedCountry = "svk")
+
+            DocumentScanningFlow(backend, passportRequirements("CZE", alternate)) { _, _ -> session }.run(null, null)
+
+            assertEquals(1, backend.submissions)
+        }
+    }
+
+    private fun passportRequirements(vararg countries: String?) = ConfigurationDocuments(
         totalRequiredDocumentsCount = 1,
-        groups = listOf(ConfigurationDocumentGroup(1, listOf(ConfigurationDocument("PASSPORT", 1, country))))
+        groups = countries.map { ConfigurationDocumentGroup(1, listOf(ConfigurationDocument("PASSPORT", 1, it))) }
     )
 
     @Test
@@ -308,11 +321,13 @@ class DocumentScanningFlowTest {
     }
 
     @Test
-    fun `missing images never reaches upload`() = runTest {
+    fun `missing images never reach OCR review or upload`() = runTest {
         val backend = Backend()
         val session = Session().apply { captured = CapturedDocument("result", null, emptyList()) }
         val flow = DocumentScanningFlow(backend) { _, _ -> session }
-        expectFailure(WDODocumentScanningException.Reason.MISSING_CAPTURED_IMAGES) { flow.run(null, null) }
+        expectFailure(WDODocumentScanningException.Reason.MISSING_CAPTURED_IMAGES) {
+            flow.run({ error("A scan without images must not reach OCR review") }, null)
+        }
         assertEquals(null, backend.submitted)
         assertTrue(session.closed)
         assertFalse(backend.acquired)

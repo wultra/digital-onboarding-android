@@ -74,10 +74,12 @@ internal class DocumentScanningFlow<R>(
             val snapshot = backend.snapshot() ?: fail(WDODocumentScanningException.Reason.INVALID_STATE)
             val document = snapshot.document ?: fail(WDODocumentScanningException.Reason.MISSING_DOCUMENT_TO_SCAN)
             val expectedType = normalizeDocumentType(document.type)
-            val expectedCountry = documents?.groups?.asSequence()
+            val configuredCountries = documents?.groups?.asSequence()
                 ?.flatMap { it.items.asSequence() }
-                ?.firstOrNull { normalizeDocumentType(it.type) == expectedType }
-                ?.country
+                ?.filter { normalizeDocumentType(it.type) == expectedType }
+                ?.map { it.country }
+                ?.toList()
+                .orEmpty()
 
             fun checkSelection() {
                 if (backend.snapshot() !== snapshot) {
@@ -144,17 +146,17 @@ internal class DocumentScanningFlow<R>(
                 fail(WDODocumentScanningException.Reason.DOCUMENT_MISMATCH)
             }
             val recognizedCountry = capture.recognizedCountry
-            if (!expectedCountry.isNullOrEmpty() && !recognizedCountry.isNullOrEmpty() &&
-                !expectedCountry.equals(recognizedCountry, ignoreCase = true)
+            if (!recognizedCountry.isNullOrEmpty() && configuredCountries.isNotEmpty() &&
+                configuredCountries.none { it.isNullOrEmpty() || it.equals(recognizedCountry, ignoreCase = true) }
             ) {
                 fail(WDODocumentScanningException.Reason.COUNTRY_MISMATCH)
+            }
+            if (capture.sides.isEmpty() || capture.sides.any { it.jpeg.isEmpty() }) {
+                fail(WDODocumentScanningException.Reason.MISSING_CAPTURED_IMAGES)
             }
             if (onDocumentScanned?.invoke(capture.result) == WDODocumentScanDecision.CANCEL) cancel()
             currentCoroutineContext().ensureActive()
             checkSelection()
-            if (capture.sides.isEmpty() || capture.sides.any { it.jpeg.isEmpty() }) {
-                fail(WDODocumentScanningException.Reason.MISSING_CAPTURED_IMAGES)
-            }
             val files = capture.sides.map { DocumentFile(document, it.jpeg, side = it.side) }
             progress?.invoke(WDODocumentScanningStatus.UploadingDocuments(0.0))
             currentCoroutineContext().ensureActive()
