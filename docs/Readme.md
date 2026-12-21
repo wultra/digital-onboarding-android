@@ -12,10 +12,10 @@ Elevate your standard device activation, user login, and request signing scenari
 
 ### Minimal requirements
 
-| Requirement |      Value                     |  
-|-------------|--------------------------------|
-| Min. system |  __Android 9__ (API level 28)  | 
-| Integration |  __MavenCentral__              | 
+- **Core SDK:** Android 9+ (API 28).
+- **SDK-managed presence check:** Android 10+ (API 29).
+
+See [SDK Integration](SDK-Integration.md) for Gradle setup. If your app [manages capture directly](App-Managed-Presence-Check.md), check your provider's Android requirements as well.
 
 ### Other resources
 
@@ -33,9 +33,9 @@ Given the unique characteristics of each customer system, the utilization of thi
 
 ## Document OCR and face verification
 
-We seamlessly incorporate industry-leading solutions for document scanning, ensuring versatility and effectiveness in your operations.
+Use the [SDK-managed presence check](Presence-Check.md) for liveness verification.
 
-Our dedicated technical and sales representatives are available to guide you in selecting the optimal solution that aligns perfectly with your needs.
+We incorporate industry-leading solutions for document scanning. Our technical and sales representatives can help you choose a document-scanning solution.
 
 ## Open Source Code
 
@@ -46,7 +46,8 @@ The code of the library is open source and you can freely browse it in our GitHu
 - [SDK Integration](SDK-Integration.md)
 - [Process Configuration](Process-Configuration.md)
 - [Device Activation (With Weak Credentials)](Device-Activation.md)
-- [Verifying User With Document Scan And Genuine Presence Check](Verifying-User.md)
+- [Verifying the User](Verifying-User.md)
+- [Presence Check](Presence-Check.md)
 - [Language Configuration](Language-Configuration.md)
 - [Logging](Logging.md)
 - [Changelog](Changelog.md)

@@ -27,7 +27,10 @@ enum class VerificationState {
     SCAN_DOCUMENT,
     /** The system is processing data */
     PROCESSING,
-    /** User should be presented with a presence check */
+    /**
+     * User should be presented with a presence check. With an optional provider module, call
+     * `startPresenceCheck`; custom integrations can use the opt-in low-level APIs.
+     */
     PRESENCE_CHECK,
     /** User should enter OTP */
     OTP,

@@ -432,6 +432,22 @@ class VerificationStateStoreTest {
         assertNull(VerificationService.Fail(error, state = null).state)
     }
 
+    @Test
+    fun latePollCannotRestorePresenceEligibilityAfterRestart() {
+        val oldPoll = checkNotNull(store.joinPoll { })
+        val presence = response("process", VerificationPhase.PRESENCE_CHECK)
+        store.applyStatus(oldPoll, presence)
+        assertTrue(store.snapshot.presenceCheckEligible)
+
+        assertTrue(store.advance(store.snapshot, clearScan = true))
+        val replacement = checkNotNull(store.refreshPoll())
+        assertNull(store.applyStatus(oldPoll, presence))
+        assertFalse(store.snapshot.presenceCheckEligible)
+
+        store.applyStatus(replacement, presence)
+        assertTrue(store.snapshot.presenceCheckEligible)
+    }
+
     private fun cachedFront(processId: String): String? =
         store.readScan(processId)?.documents?.single()?.originalDocumentIdFor(DocumentSide.FRONT)
 

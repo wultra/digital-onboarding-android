@@ -3,9 +3,14 @@
 - [SDK Integration](SDK-Integration.md)
 - [Process Configuration](Process-Configuration.md)
 - [Device Activation (With UserID Only)](Device-Activation.md)
-- [Verifying User With Document Scan And Genuine Presence Check](Verifying-User.md)
+- [Verifying the User](Verifying-User.md)
+- [Presence Check](Presence-Check.md)
 - [Language Configuration](Language-Configuration.md)
 - [Logging](Logging.md)
+
+**Legacy**
+
+- [App-Managed Presence Check](App-Managed-Presence-Check.md)
 
 **Other**
 
