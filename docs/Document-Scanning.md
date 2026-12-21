@@ -7,12 +7,14 @@ The document scanning module initializes the scanner with the backend, opens the
 - Follow [SDK Integration](SDK-Integration.md#document-scanning) to add the document scanning module. It requires Android 9 (API level 28) or newer.
 - Configure your onboarding backend for Microblink BlinkID so it returns a BlinkID license for the active verification process. The module retrieves the license, initializes BlinkID, and hosts the camera screen. Do not put a license key in your app or initialize BlinkID separately.
 - Pass the app's current `ComponentActivity` to `scanDocument()`. The module opens its own scanner screen; your app does not need to register a scanning activity or declare a separate BlinkID dependency.
+- The scanner requests camera permission when needed. Its dependency contributes the `CAMERA` permission to the merged manifest; the host does not need to request it before calling `scanDocument()`.
+- The scanner copies `FLAG_SECURE` from the host window when launched. If your app blocks screenshots and screen recording, set the flag on the host activity before starting capture.
 
 ## Configure document scanning
 
 Load the [process configuration](Process-Configuration.md) for the current process type. Use it to [present document selection](Verifying-User.md#set-document-types-to-scan), and pass `ConfigurationResponseData.documents` to `WDODocumentScanningConfiguration`.
 
-The module checks the recognized document type against the selected type. It also compares the recognized and configured issuing-country codes (ISO 3166-1 alpha-3) without regard to case. If either country code is missing, it skips the country check. These checks happen before the OCR callback and upload.
+The module checks the recognized document type against the selected type. For issuing country, it accepts any matching entry for the selected type across the configured groups. It compares ISO 3166-1 alpha-3 codes without regard to case. If the scanner cannot determine the country, no entry matches the type, or a matching entry has no country restriction, it skips the country check. These checks happen before the OCR callback and upload.
 
 The default settings are enough to run a scan. Customize the module through Wultra models nested under `WDODocumentScanningConfiguration`; no BlinkID types are needed.
 
@@ -26,7 +28,7 @@ The default settings are enough to run a scan. Customize the module through Wult
 
 By default, the module uses live video, automatic side capture, and the back camera. Keep `DocumentCaptureSettings.returnInputImages` enabled: the module needs the captured input images for upload.
 
-When replacing an App-managed BlinkID 7 integration, configure blur and glare sensitivity in `DocumentCaptureSettings` and signature extraction in `VizSettings`. BlinkID UX `8002.0.0` does not expose the old `recognitionModeFilter` in its scanning settings; barcode extraction settings are not a replacement for that filter. The module still validates the recognized document type and configured issuing country before review or upload.
+When replacing an App-managed BlinkID 7 integration, configure blur and glare sensitivity in `DocumentCaptureSettings`. BlinkID UX `8002.0.0` does not expose the old `recognitionModeFilter` in its scanning settings; barcode extraction settings are not a replacement for that filter. The module still validates the recognized document type and configured issuing country before review or upload.
 
 For example, to show the scanner's onboarding dialog and request 1080p capture, pass this configuration to `scanDocument()` instead of the basic configuration shown below:
 
@@ -78,7 +80,11 @@ suspend fun runDocumentScan(
 
 Omit `onDocumentScanned` to submit automatically. To show an OCR preview, pass a callback that suspends until the user decides. Return `WDODocumentScanDecision.SUBMIT` to upload or `WDODocumentScanDecision.CANCEL` to discard the capture.
 
+The scanner starts closing its activity before the callback runs, and the callback only runs after capture validation succeeds. Present review UI from the host; if navigation requires the host to be resumed, wait for that lifecycle state.
+
 The callback receives a `WDODocumentScanResult`: `requestedDocumentType` identifies what the app asked the user to scan, and `documentClassInfo` (`WDODocumentClassInfo`) describes what the scanner recognized. If classification is unavailable, its fields are empty. Extracted fields use models such as `WDODocumentText` (`value` is the best available text) and `WDODocumentDate`. For per-side details, use `subResults` (`WDODocumentSideScanResult`), which can contain visual inspection zone (`WDODocumentVizResult`), machine-readable zone (`WDODocumentMrzResult`), and barcode (`WDODocumentBarcodeResult`) data. Not every field is available on every document; handle missing values and do not log OCR data.
+
+The OCR result contains no images, including document, face, signature, and barcode crops. The module uses captured input images internally for upload.
 
 ## Observe progress
 

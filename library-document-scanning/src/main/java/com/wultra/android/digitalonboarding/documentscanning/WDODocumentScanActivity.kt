@@ -16,9 +16,9 @@
 
 package com.wultra.android.digitalonboarding.documentscanning
 
-import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.view.WindowManager.LayoutParams.FLAG_SECURE
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import com.microblink.blinkid.core.BlinkIdSdk
@@ -68,6 +68,9 @@ internal class WDODocumentScanActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (intent.getBooleanExtra(EXTRA_SECURE_WINDOW, false)) {
+            window.addFlags(FLAG_SECURE)
+        }
         val id = intent.getStringExtra(EXTRA_SESSION_ID)
         val session = id?.let(DocumentScanSessionStore::get)
         if (session == null || session.result.isCompleted) {
@@ -90,8 +93,8 @@ internal class WDODocumentScanActivity : ComponentActivity() {
                 cameraSettings = session.cameraSettings,
                 sessionSettings = session.sessionSettings,
                 onScanningSuccess = { scanResult ->
-                    session.result.complete(scanResult)
                     if (!isFinishing) finish()
+                    session.result.complete(scanResult)
                 },
                 onScanningCanceled = {
                     session.result.complete(null)
@@ -112,9 +115,11 @@ internal class WDODocumentScanActivity : ComponentActivity() {
 
     companion object {
         private const val EXTRA_SESSION_ID = "com.wultra.android.digitalonboarding.documentscanning.SESSION_ID"
+        private const val EXTRA_SECURE_WINDOW = "com.wultra.android.digitalonboarding.documentscanning.SECURE_WINDOW"
 
-        fun createIntent(context: Context, sessionId: String): Intent =
-            Intent(context, WDODocumentScanActivity::class.java)
+        fun createIntent(activity: ComponentActivity, sessionId: String): Intent =
+            Intent(activity, WDODocumentScanActivity::class.java)
                 .putExtra(EXTRA_SESSION_ID, sessionId)
+                .putExtra(EXTRA_SECURE_WINDOW, (activity.window.attributes.flags and FLAG_SECURE) != 0)
     }
 }
