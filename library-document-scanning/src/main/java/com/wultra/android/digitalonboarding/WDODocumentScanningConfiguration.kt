@@ -112,7 +112,11 @@ class WDODocumentScanningConfiguration(
         val rejectPoorLightingImages: Boolean? = null,
         val rejectHandOcclusionImages: Boolean? = null,
         val inputImageSelectionStrategy: InputImageSelectionStrategy? = null
-    )
+    ) {
+        init {
+            require(returnInputImages) { "Document scanning requires input images for upload." }
+        }
+    }
 
     /** Barcode extraction settings. */
     class BarcodeSettings(
@@ -151,7 +155,13 @@ class WDODocumentScanningConfiguration(
         val mrz: MrzSettings = MrzSettings(),
         val viz: VizSettings = VizSettings(),
         val maxAllowedMismatchesPerField: Int? = null
-    )
+    ) {
+        init {
+            require(maxAllowedMismatchesPerField == null || maxAllowedMismatchesPerField >= 0) {
+                "maxAllowedMismatchesPerField must be non-negative."
+            }
+        }
+    }
 
     /** Session-level scanning settings. */
     class SessionSettings(

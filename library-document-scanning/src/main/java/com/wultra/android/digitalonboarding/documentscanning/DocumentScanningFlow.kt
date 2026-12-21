@@ -121,17 +121,18 @@ internal class DocumentScanningFlow<R>(
                 currentCoroutineContext().ensureActive()
                 checkSelection()
                 try {
-                    session.scan() ?: cancel()
+                    session.scan()
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: WDODocumentScanningException) {
+                    progress?.invoke(WDODocumentScanningStatus.Error(e))
                     throw e
                 } catch (_: Exception) {
                     fail(
                         WDODocumentScanningException.Reason.VENDOR_ERROR,
                         IllegalStateException("The provider reported a document scanning error.")
                     )
-                }
+                } ?: cancel()
             } finally {
                 withContext(NonCancellable) {
                     session.close()
