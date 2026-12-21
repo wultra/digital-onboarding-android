@@ -131,8 +131,8 @@ data class WDODocumentMrzResult(
     val issuerName: String,
     val nationalityName: String,
     val verified: Boolean,
-    val dateOfBirth: WDODocumentDate,
-    val dateOfExpiry: WDODocumentDate,
+    val dateOfBirth: WDODocumentDate?,
+    val dateOfExpiry: WDODocumentDate?,
     val documentType: String,
     val sanitizedOpt1: String,
     val sanitizedOpt2: String,
@@ -177,6 +177,23 @@ data class WDODocumentSideScanResult(
     val viz: WDODocumentVizResult? = null,
     val mrz: WDODocumentMrzResult? = null,
     val barcode: WDODocumentBarcodeResult? = null
+)
+
+/** OCR details for an individual driving licence vehicle class. */
+data class WDODocumentVehicleClassInfo(
+    val vehicleClass: WDODocumentText?,
+    val licenceType: WDODocumentText?,
+    val effectiveDate: WDODocumentDate?,
+    val expiryDate: WDODocumentDate?
+)
+
+/** Additional OCR fields extracted from a driving licence. */
+data class WDODocumentDriverLicenseDetailedInfo(
+    val restrictions: WDODocumentText?,
+    val endorsements: WDODocumentText?,
+    val vehicleClass: WDODocumentText?,
+    val conditions: WDODocumentText?,
+    val vehicleClassesInfo: List<WDODocumentVehicleClassInfo>
 )
 
 /** Provider-neutral OCR result returned to the optional `onDocumentScanned` hook. */
@@ -246,5 +263,6 @@ data class WDODocumentScanResult(
     val vehicleNumber: WDODocumentText? = null,
     val passportNumber: WDODocumentText? = null,
     val trafficParticipantNumber: WDODocumentText? = null,
-    val subResults: List<WDODocumentSideScanResult> = emptyList()
+    val subResults: List<WDODocumentSideScanResult> = emptyList(),
+    val driverLicenseDetailedInfo: WDODocumentDriverLicenseDetailedInfo? = null
 )
