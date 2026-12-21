@@ -17,6 +17,7 @@
 package com.wultra.android.digitalonboarding
 
 import android.graphics.Bitmap
+import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.annotation.MainThread
 import com.microblink.blinkid.core.BlinkIdSdk
@@ -38,6 +39,7 @@ import com.wultra.android.digitalonboarding.documentscanning.toBlinkIdUiSettings
 import com.wultra.android.digitalonboarding.documentscanning.toBlinkIdUxSettings
 import com.wultra.android.digitalonboarding.documentscanning.toWdoDocumentType
 import com.wultra.android.digitalonboarding.documentscanning.toWdoResult
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -130,6 +132,9 @@ private class BlinkIdDocumentScanningSession(
         val sessionId = DocumentScanSessionStore.put(activeSession)
         val scanResult = try {
             withContext(Dispatchers.Main.immediate) {
+                if (activity.isFinishing || activity.isDestroyed) {
+                    throw WDODocumentScanningException(WDODocumentScanningException.Reason.INVALID_STATE)
+                }
                 activity.startActivity(WDODocumentScanActivity.createIntent(activity, sessionId))
             }
             deferred.await()
@@ -151,7 +156,15 @@ private class BlinkIdDocumentScanningSession(
     }
 
     override suspend fun close() {
-        runCatching { sdk.close() }
+        withContext(Dispatchers.IO) {
+            try {
+                sdk.close()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                Log.w("WDODocumentScanning", "Could not close the document scanning SDK.")
+            }
+        }
     }
 
     private fun extractCapturedSides(result: BlinkIdScanningResult): List<CapturedSide> {

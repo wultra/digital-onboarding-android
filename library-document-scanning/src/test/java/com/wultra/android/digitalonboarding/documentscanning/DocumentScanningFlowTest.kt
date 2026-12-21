@@ -32,6 +32,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -171,6 +172,21 @@ class DocumentScanningFlowTest {
         val backend = Backend().apply { snapshot = null }
         val flow = DocumentScanningFlow(backend) { _, _ -> Session() }
         expectFailure(WDODocumentScanningException.Reason.INVALID_STATE) { flow.run(null, null) }
+        assertFalse(backend.acquired)
+    }
+
+    @Test
+    fun `invalid host state is reported without uploading and releases session`() = runTest {
+        val backend = Backend()
+        val failure = WDODocumentScanningException(WDODocumentScanningException.Reason.INVALID_STATE)
+        val session = Session().apply { scanFailure = failure }
+        val statuses = mutableListOf<WDODocumentScanningStatus>()
+        val flow = DocumentScanningFlow(backend) { _, _ -> session }
+
+        assertSame(failure, expectFailure(failure.reason) { flow.run(null, statuses::add) })
+        assertSame(failure, (statuses.last() as WDODocumentScanningStatus.Error).error)
+        assertEquals(0, backend.submissions)
+        assertTrue(session.closed)
         assertFalse(backend.acquired)
     }
 
