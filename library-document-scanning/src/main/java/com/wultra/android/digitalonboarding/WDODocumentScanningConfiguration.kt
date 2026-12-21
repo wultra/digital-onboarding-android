@@ -97,10 +97,7 @@ class WDODocumentScanningConfiguration(
         val unsupportedDocumentsAllowed: Boolean? = null,
         val secondSideWithNoExtractableDataSkipped: Boolean? = null,
         val passportDataPageScanOnly: Boolean? = null,
-        val faceImageExtractionEnabled: Boolean? = null,
         val faceImagePresenceMandatory: Boolean? = null,
-        val returnInputImages: Boolean = true,
-        val returnDocumentImages: Boolean? = null,
         val inputImageMargin: Float? = null,
         val dotsPerInch: Int? = null,
         val extensionFactor: Float? = null,
@@ -112,16 +109,11 @@ class WDODocumentScanningConfiguration(
         val rejectPoorLightingImages: Boolean? = null,
         val rejectHandOcclusionImages: Boolean? = null,
         val inputImageSelectionStrategy: InputImageSelectionStrategy? = null
-    ) {
-        init {
-            require(returnInputImages) { "Document scanning requires input images for upload." }
-        }
-    }
+    )
 
     /** Barcode extraction settings. */
     class BarcodeSettings(
         val presenceMandatory: Boolean? = null,
-        val returnBarcodeImage: Boolean? = null,
         val pdf417Enabled: Boolean? = null,
         val qrEnabled: Boolean? = null,
         val upceEnabled: Boolean? = null,
@@ -143,7 +135,6 @@ class WDODocumentScanningConfiguration(
     /** Visual Inspection Zone (VIZ) extraction settings. */
     class VizSettings(
         val presenceMandatory: Boolean? = null,
-        val signatureImageExtractionEnabled: Boolean? = null,
         val characterValidationEnabled: Boolean? = null,
         val resultAggregationEnabled: Boolean? = null
     )

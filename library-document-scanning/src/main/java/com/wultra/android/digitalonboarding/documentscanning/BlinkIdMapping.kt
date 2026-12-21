@@ -23,6 +23,7 @@ import com.microblink.blinkid.core.image.InputImageSelectionStrategy
 import com.microblink.blinkid.core.network.RequestTimeout
 import com.microblink.blinkid.core.result.AlphabetType
 import com.microblink.blinkid.core.result.DateResult
+import com.microblink.blinkid.core.result.DriverLicenseDetailedInfo
 import com.microblink.blinkid.core.result.SingleSideScanningResult
 import com.microblink.blinkid.core.result.StringResult
 import com.microblink.blinkid.core.result.barcode.BarcodeResult
@@ -56,11 +57,13 @@ import com.wultra.android.digitalonboarding.DocumentType
 import com.wultra.android.digitalonboarding.WDODocumentBarcodeResult
 import com.wultra.android.digitalonboarding.WDODocumentClassInfo
 import com.wultra.android.digitalonboarding.WDODocumentDate
+import com.wultra.android.digitalonboarding.WDODocumentDriverLicenseDetailedInfo
 import com.wultra.android.digitalonboarding.WDODocumentMrzResult
 import com.wultra.android.digitalonboarding.WDODocumentScanResult
 import com.wultra.android.digitalonboarding.WDODocumentScanningConfiguration
 import com.wultra.android.digitalonboarding.WDODocumentSideScanResult
 import com.wultra.android.digitalonboarding.WDODocumentText
+import com.wultra.android.digitalonboarding.WDODocumentVehicleClassInfo
 import com.wultra.android.digitalonboarding.WDODocumentVizResult
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -124,10 +127,9 @@ internal fun WDODocumentScanningConfiguration.ScanningSettings.toBlinkIdScanning
             secondSideWithNoExtractableDataSkipped = s.secondSideWithNoExtractableDataSkipped
                 ?: defaultCapture.secondSideWithNoExtractableDataSkipped,
             passportDataPageScanOnly = s.passportDataPageScanOnly ?: defaultCapture.passportDataPageScanOnly,
-            faceImageExtractionEnabled = s.faceImageExtractionEnabled ?: defaultCapture.faceImageExtractionEnabled,
+            faceImageExtractionEnabled = s.faceImagePresenceMandatory == true || defaultCapture.faceImageExtractionEnabled,
             faceImagePresenceMandatory = s.faceImagePresenceMandatory ?: defaultCapture.faceImagePresenceMandatory,
             inputImageReturnEnabled = true,
-            documentImageReturnEnabled = s.returnDocumentImages ?: defaultCapture.documentImageReturnEnabled,
             inputImageMargin = s.inputImageMargin ?: defaultCapture.inputImageMargin,
             dotsPerInch = s.dotsPerInch ?: defaultCapture.dotsPerInch,
             extensionFactor = s.extensionFactor ?: defaultCapture.extensionFactor,
@@ -149,7 +151,6 @@ internal fun WDODocumentScanningConfiguration.ScanningSettings.toBlinkIdScanning
     val mappedBarcode = barcode.let { b ->
         defaultBarcode.copy(
             presenceMandatory = b.presenceMandatory ?: defaultBarcode.presenceMandatory,
-            barcodeImageReturnEnabled = b.returnBarcodeImage ?: defaultBarcode.barcodeImageReturnEnabled,
             pdf417ScanningEnabled = b.pdf417Enabled ?: defaultBarcode.pdf417ScanningEnabled,
             qrScanningEnabled = b.qrEnabled ?: defaultBarcode.qrScanningEnabled,
             upceScanningEnabled = b.upceEnabled ?: defaultBarcode.upceScanningEnabled,
@@ -171,8 +172,6 @@ internal fun WDODocumentScanningConfiguration.ScanningSettings.toBlinkIdScanning
     val mappedViz = viz.let { v ->
         defaultViz.copy(
             presenceMandatory = v.presenceMandatory ?: defaultViz.presenceMandatory,
-            signatureImageExtractionEnabled = v.signatureImageExtractionEnabled
-                ?: defaultViz.signatureImageExtractionEnabled,
             characterValidationEnabled = v.characterValidationEnabled ?: defaultViz.characterValidationEnabled,
             resultAggregationEnabled = v.resultAggregationEnabled ?: defaultViz.resultAggregationEnabled
         )
@@ -423,8 +422,24 @@ internal fun BlinkIdScanningResult.toWdoResult(requestedDocumentType: DocumentTy
         vehicleNumber = vehicleNumber?.toWdoText(),
         passportNumber = passportNumber?.toWdoText(),
         trafficParticipantNumber = trafficParticipantNumber?.toWdoText(),
-        subResults = subResults.map { it.toWdoSideResult() }
+        subResults = subResults.map { it.toWdoSideResult() },
+        driverLicenseDetailedInfo = driverLicenseDetailedInfo?.toWdoDriverLicenseDetails()
     )
+
+internal fun DriverLicenseDetailedInfo<out StringResult?>.toWdoDriverLicenseDetails() = WDODocumentDriverLicenseDetailedInfo(
+    restrictions = restrictions?.toWdoText(),
+    endorsements = endorsements?.toWdoText(),
+    vehicleClass = vehicleClass?.toWdoText(),
+    conditions = conditions?.toWdoText(),
+    vehicleClassesInfo = vehicleClassesInfo.orEmpty().map {
+        WDODocumentVehicleClassInfo(
+            vehicleClass = it.vehicleClass?.toWdoText(),
+            licenceType = it.licenceType?.toWdoText(),
+            effectiveDate = it.effectiveDate?.toWdoDate(),
+            expiryDate = it.expiryDate?.toWdoDate()
+        )
+    }
+)
 
 private fun DocumentClassInfo.toWdoClassInfo(): WDODocumentClassInfo = WDODocumentClassInfo(
     documentType = documentType?.rawValue ?: documentType?.id?.name,
@@ -443,18 +458,18 @@ private fun StringResult.toWdoText(): WDODocumentText = WDODocumentText(
     greek = value(AlphabetType.Greek).takeIf { it.isNotEmpty() }
 )
 
-private fun DateResult<*>.toWdoDate(): WDODocumentDate = WDODocumentDate(
+internal fun DateResult<*>.toWdoDate(): WDODocumentDate? = WDODocumentDate(
     day = day,
     month = month,
     year = year,
     originalString = when (val original = originalString) {
         is StringResult -> original.toWdoText().value
-        is String -> original.takeIf { it.isNotEmpty() }
-        else -> original?.toString()?.takeIf { it.isNotEmpty() }
+        is String -> original.takeIf { it.isNotBlank() }
+        else -> original?.toString()?.takeIf { it.isNotBlank() }
     },
     filledByDomainKnowledge = filledByDomainKnowledge,
     successfullyParsed = successfullyParsed
-)
+).takeIf { it.day != null || it.month != null || it.year != null || it.originalString != null }
 
 private fun SingleSideScanningResult.toWdoSideResult(): WDODocumentSideScanResult = WDODocumentSideScanResult(
     viz = viz?.toWdoVizResult(),

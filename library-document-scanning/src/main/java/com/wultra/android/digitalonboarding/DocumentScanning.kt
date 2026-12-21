@@ -17,7 +17,6 @@
 package com.wultra.android.digitalonboarding
 
 import android.graphics.Bitmap
-import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.annotation.MainThread
 import com.microblink.blinkid.core.BlinkIdSdk
@@ -39,6 +38,7 @@ import com.wultra.android.digitalonboarding.documentscanning.toBlinkIdUiSettings
 import com.wultra.android.digitalonboarding.documentscanning.toBlinkIdUxSettings
 import com.wultra.android.digitalonboarding.documentscanning.toWdoDocumentType
 import com.wultra.android.digitalonboarding.documentscanning.toWdoResult
+import com.wultra.android.digitalonboarding.log.WDOLogger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -155,6 +155,7 @@ private class BlinkIdDocumentScanningSession(
         )
     }
 
+    @OptIn(WDOCustomIntegrationApi::class)
     override suspend fun close() {
         withContext(Dispatchers.IO) {
             try {
@@ -162,7 +163,7 @@ private class BlinkIdDocumentScanningSession(
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                Log.w("WDODocumentScanning", "Could not close the document scanning SDK.")
+                WDOLogger.integrationWarning("Could not close the document scanning SDK.")
             }
         }
     }
