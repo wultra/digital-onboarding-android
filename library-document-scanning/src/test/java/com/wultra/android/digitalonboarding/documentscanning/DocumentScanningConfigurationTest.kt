@@ -8,9 +8,13 @@
 
 package com.wultra.android.digitalonboarding.documentscanning
 
+import com.microblink.blinkid.core.result.DateResult
 import com.wultra.android.digitalonboarding.WDODocumentScanningConfiguration.DocumentCaptureSettings
 import com.wultra.android.digitalonboarding.WDODocumentScanningConfiguration.ScanningSettings
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DocumentScanningConfigurationTest {
@@ -22,9 +26,23 @@ class DocumentScanningConfigurationTest {
     }
 
     @Test
-    fun `disabling required input images is rejected before scanning`() {
-        assertThrows(IllegalArgumentException::class.java) {
-            DocumentCaptureSettings(returnInputImages = false)
-        }
+    fun `scanner always requests upload images and supports a mandatory face`() {
+        val settings = ScanningSettings(
+            documentCapture = DocumentCaptureSettings(faceImagePresenceMandatory = true),
+            maxAllowedMismatchesPerField = 0
+        ).toBlinkIdScanningSettings()
+
+        val capture = requireNotNull(settings.documentCaptureModule)
+        assertTrue(capture.inputImageReturnEnabled)
+        assertTrue(capture.faceImagePresenceMandatory)
+        assertTrue(capture.faceImageExtractionEnabled)
+        assertEquals(0u, settings.maxAllowedMismatchesPerField)
+    }
+
+    @Test
+    fun `missing OCR date is omitted but raw unreadable text is retained`() {
+        assertNull(DateResult<String>(null, null, null, " ", false, false).toWdoDate())
+        val rawDate = requireNotNull(DateResult<String>(null, null, null, "XX1200", false, false).toWdoDate())
+        assertEquals("XX1200", rawDate.originalString)
     }
 }
