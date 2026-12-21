@@ -126,7 +126,7 @@ internal fun WDODocumentScanningConfiguration.ScanningSettings.toBlinkIdScanning
             passportDataPageScanOnly = s.passportDataPageScanOnly ?: defaultCapture.passportDataPageScanOnly,
             faceImageExtractionEnabled = s.faceImageExtractionEnabled ?: defaultCapture.faceImageExtractionEnabled,
             faceImagePresenceMandatory = s.faceImagePresenceMandatory ?: defaultCapture.faceImagePresenceMandatory,
-            inputImageReturnEnabled = s.returnInputImages,
+            inputImageReturnEnabled = true,
             documentImageReturnEnabled = s.returnDocumentImages ?: defaultCapture.documentImageReturnEnabled,
             inputImageMargin = s.inputImageMargin ?: defaultCapture.inputImageMargin,
             dotsPerInch = s.dotsPerInch ?: defaultCapture.dotsPerInch,
@@ -177,9 +177,7 @@ internal fun WDODocumentScanningConfiguration.ScanningSettings.toBlinkIdScanning
             resultAggregationEnabled = v.resultAggregationEnabled ?: defaultViz.resultAggregationEnabled
         )
     }
-    val maxMismatches = maxAllowedMismatchesPerField?.also {
-        require(it >= 0) { "maxAllowedMismatchesPerField must be non-negative." }
-    }?.toUInt() ?: defaultSettings.maxAllowedMismatchesPerField
+    val maxMismatches = maxAllowedMismatchesPerField?.toUInt() ?: defaultSettings.maxAllowedMismatchesPerField
     return defaultSettings.copy(
         documentCaptureModule = capture,
         barcodeModule = mappedBarcode,

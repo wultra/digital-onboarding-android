@@ -92,14 +92,8 @@ internal class WDODocumentScanActivity : ComponentActivity() {
                 uiSettings = session.uiSettings,
                 cameraSettings = session.cameraSettings,
                 sessionSettings = session.sessionSettings,
-                onScanningSuccess = { scanResult ->
-                    if (!isFinishing) finish()
-                    session.result.complete(scanResult)
-                },
-                onScanningCanceled = {
-                    session.result.complete(null)
-                    if (!isFinishing) finish()
-                }
+                onScanningSuccess = { session.result.complete(it) },
+                onScanningCanceled = { session.result.complete(null) }
             )
         }
     }

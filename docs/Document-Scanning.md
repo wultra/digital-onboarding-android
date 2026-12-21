@@ -26,7 +26,7 @@ The default settings are enough to run a scan. Customize the module through Wult
 | `UiSettings` | Help and onboarding UI, colors (`UiColors`), and localized instructions and labels (`ScanningStrings` and `AccessibilityStrings`). |
 | `CameraSettings` | Camera lens, desired resolution, and aspect ratio. |
 
-By default, the module uses live video, automatic side capture, and the back camera. Keep `DocumentCaptureSettings.returnInputImages` enabled: the module needs the captured input images for upload.
+By default, the module uses live video, automatic side capture, and the back camera. Captured input images are required for upload, so `DocumentCaptureSettings` rejects `returnInputImages = false`. If you override `ScanningSettings.maxAllowedMismatchesPerField`, use a non-negative value.
 
 When replacing an App-managed BlinkID 7 integration, configure blur and glare sensitivity in `DocumentCaptureSettings`. BlinkID UX `8002.0.0` does not expose the old `recognitionModeFilter` in its scanning settings; barcode extraction settings are not a replacement for that filter. The module still validates the recognized document type and configured issuing country before review or upload.
 
@@ -80,7 +80,7 @@ suspend fun runDocumentScan(
 
 Omit `onDocumentScanned` to submit automatically. To show an OCR preview, pass a callback that suspends until the user decides. Return `WDODocumentScanDecision.SUBMIT` to upload or `WDODocumentScanDecision.CANCEL` to discard the capture.
 
-The scanner starts closing its activity before the callback runs, and the callback only runs after capture validation succeeds. Present review UI from the host; if navigation requires the host to be resumed, wait for that lifecycle state.
+The scanner closes its activity in response to capture completion, and the callback only runs after capture validation succeeds. Present review UI from the host; if navigation requires the host to be resumed, wait for that lifecycle state.
 
 The callback receives a `WDODocumentScanResult`: `requestedDocumentType` identifies what the app asked the user to scan, and `documentClassInfo` (`WDODocumentClassInfo`) describes what the scanner recognized. If classification is unavailable, its fields are empty. Extracted fields use models such as `WDODocumentText` (`value` is the best available text) and `WDODocumentDate`. For per-side details, use `subResults` (`WDODocumentSideScanResult`), which can contain visual inspection zone (`WDODocumentVizResult`), machine-readable zone (`WDODocumentMrzResult`), and barcode (`WDODocumentBarcodeResult`) data. Not every field is available on every document; handle missing values and do not log OCR data.
 
@@ -94,10 +94,10 @@ Pass `progressCallback` if your UI needs updates. It receives `WDODocumentScanni
 
 - `USER_CANCELLED`: The user closed capture or your OCR callback returned `CANCEL`. No images are submitted.
 - `DOCUMENT_MISMATCH` or `COUNTRY_MISMATCH`: Ask the user to scan the expected document. No images are submitted.
-- `INVALID_STATE` or `MISSING_DOCUMENT_TO_SCAN`: Refresh `status()` and follow the returned state. Start a new capture only when a document is pending.
+- `INVALID_STATE` or `MISSING_DOCUMENT_TO_SCAN`: Refresh `status()` and follow the returned state. Start a new capture only when a document is pending and the host activity is still valid. A host that's finishing or destroyed cannot launch capture.
 - `ALREADY_IN_PROGRESS`: Wait for the active managed operation to finish before starting another.
 - `LICENSE_RETRIEVAL_FAILED` or `SDK_INITIALIZATION_FAILED`: Check the backend's BlinkID license setup and any scanner resource settings you overrode.
-- `VENDOR_ERROR` or `MISSING_CAPTURED_IMAGES`: Show a capture error and confirm that input images are enabled before retrying.
+- `VENDOR_ERROR` or `MISSING_CAPTURED_IMAGES`: Show a capture error before offering another attempt.
 - `DOCUMENT_UPLOAD_FAILED`: Refresh `status()` before retrying. An error does not guarantee that the backend did not receive the upload. The module does not retain images for a replay; if the same document is still pending, offer a new capture.
 
 `WDODocumentScanningException.reason` is the value to handle in your UI. `originalError` may provide diagnostic context; provider initialization and capture errors do not expose raw BlinkID exceptions.
