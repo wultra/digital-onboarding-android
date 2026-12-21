@@ -88,7 +88,7 @@ User should scan documents - display UI for the user to scan all necessary docum
 
 Which document should be scanned can be obtained via the `scanDocumentProcess` property.
 
-The next step should be calling the `documentsSubmit`.
+Follow the [document scanning instructions below](#scanning-a-document) for your integration.
 
 ### Processing
 
@@ -255,17 +255,17 @@ verification.start(ConsentResponse.APPROVED) { result ->
 
 ## Set document types to scan
 
-After the user approves the consent, present a document selector for documents which will be scanned. The number and types of documents (or other rules like 1 type required) are completely dependent on your backend system integration, frontend SDK does not provide any hint for this configuration.
+When the server returns `DOCUMENTS_TO_SCAN_SELECT`, present a document selector using the types and group requirements in the [process configuration](Process-Configuration.md).
 
 For example, your system might require a national ID and one additional document like a driver's license, passport, or any other government-issued personal document.
 
 ```kotlin
 lateinit var verification: VerificationService // configured instance
-val list = listOf("ID_CARD", "PASSPORT") // selected by user from UI or hardcoded
+val list = listOf("ID_CARD", "PASSPORT") // example selection from configured document types
 verification.documentsSetSelectedTypes(list) { result ->
     result.onSuccess { stateData ->
         if (stateData.state is VerificationStateScanDocumentData) {
-            // handle consent state
+            // show the document scanning screen
         }
     }.onFailure {
         if (it.state != null) {
@@ -277,129 +277,21 @@ verification.documentsSetSelectedTypes(list) { result ->
 }
 ```
 
-## Configuring the "Document Scan SDK"
-
-<!-- begin box info -->
-This step does not move the state of the process but is a "stand-alone" API call.
-<!-- end -->
-
-Since the document scanning itself is not provided by this library but by a 3rd party library, some of them need a server-side initialization.
-
-If your chosen scanning SDK requires such a step, use this function to retrieve necessary data from the server.
-
-ZenID integration example:
-
-```kotlin
-lateinit var verification: VerificationService // configured instance
-
-if (ZenId.get().security.isAuthorized) {
-    // the instance is already authorized
-    return null
-}
-
-val token = ZenId.get().security.challengeToken
-
-verification.documentsInitSDK(token) { result ->
-    result.onSuccess { responseToken ->
-        val success = ZenId.get().security.authorize(appContext, responseToken)
-    }.onFailure {
-        // handle error
-    }
-}
-```
-
 ## Scanning a document
 
-When the state of the process is `SCAN_DOCUMENT` with the `VerificationScanProcess` parameter, you need to present a document scan UI to the user. This UI needs
-to guide through the scanning process - scanning one document after another and both sides (if the document requires so).
+When the server returns `SCAN_DOCUMENT`, follow the route that matches your integration:
 
-The whole UI and document scanning process is up to you and the 3rd party library you choose to use.
+- **[SDK-managed document scanning](Document-Scanning.md) (recommended):** Call `scanDocument()`. The SDK initializes the scanner, captures the next pending document, and uploads its images.
+- **[App-managed document scanning](App-Managed-Document-Scanning.md):** Your app initializes its scanner if needed, captures and validates the document, and uploads its images.
 
-<!-- begin box warning -->
-This step is the most complicated in the process as you need to integrate this SDK, another document-scanning SDK, and integrate your server-side expected logic. To
-make sure everything goes as smoothly as possible, ask your project management to provide you with a detailed description/document of the required scenarios and expected documents
-for your implementation.
-<!-- end -->
-
-## Uploading a document
-
-When a document is scanned (both sides when required), it needs to be uploaded to the server.
-
-<!-- begin box warning -->
-__Images of the document should not be bigger than hundreds of kilobytes. Files that are too big will take longer time to upload and process on the server.__
-<!-- end -->
-
-To upload a document, use `documentsSubmit` function. Each side of a document is a single `DocumentFile` instance.
-
-Example:
-
-```kotlin
-lateinit var verification: VerificationService // configured instance
-val passportToUpload = DocumentFile(
-    byteArrayOf(), // raw image data from the document scanning library/photo camera
-    null, // signature only when supported by the backend
-    "PASSPORT",
-    DocumentSide.FRONT, // passport has only front side
-    null // use only when re-uploading the file (for example when first upload was rejected because of a blur)
-)
-
-verification.documentsSubmit(listOf(passportToUpload), { /* progress callback */ }) { result ->
-    result.onSuccess {
-        // state here will be "processing" - telling you that the file is being processed on the server
-    }.onFailure {
-        // handle error
-    }
-}
-```
-
-### `DocumentFile`
-
-```kotlin
-class DocumentFile {
-    /** Image to be uploaded. */
-    var data: ByteArray
-    /** Image signature. */
-    var dataSignature: String?
-    /** Type of the document. */
-    val type: DocumentType
-    /** Side of the document. Use `DocumentSide.FRONT` for one-sided documents. */
-    val side: DocumentSide
-    /** In case of re-upload */
-    val originalDocumentId: String?
-
-    /**
-     * Image that can be sent to the backend for Identity Verification
-     *
-     * @param scannedDocument Document which we're uploading.
-     * @param data Image raw data.
-     * @param dataSignature Signature of the image data. Optional, `null` by default.
-     * @param side Side of the document which the image captures.
-     */
-    constructor(scannedDocument: ScannedDocument, data: ByteArray, dataSignature: String? = null, side: DocumentSide)
-
-    /**
-     * Image that can be sent to the backend for Identity Verification
-     *
-     * @param data Image data to be uploaded.
-     * @param dataSignature Image signature.
-     * @param type Type of the document.
-     * @param side Side of the document. Use `DocumentSide.FRONT` for one-sided documents.
-     * @param originalDocumentId Original document ID in case of a re-upload.
-     */
-    constructor(data: ByteArray, dataSignature: String? = null, type: DocumentType, side: DocumentSide, originalDocumentId: String? = null)
-}
-```
-
-<!-- begin box info -->
-To create an instance of the `DocumentFile`, you can use `ScannedDocument.createFileForUpload`. The `ScannedDocument` is returned in the process status as a "next document to scan".
-<!-- end -->
+In both cases, follow the returned verification state before starting another capture.
 
 ## Presence check
 
 When the server returns `PRESENCE_CHECK`, follow the route that matches your integration:
 
 - **[SDK-managed presence check](Presence-Check.md) (recommended):** Call `startPresenceCheck()`. The SDK initializes the session, runs capture, and submits confirmation after successful capture. The managed module currently uses iProov.
-- **[App-managed presence check](App-Managed-Presence-Check.md) (Legacy):** Your app initializes the check, runs its provider SDK, and submits confirmation itself.
+- **[App-managed presence check](App-Managed-Presence-Check.md):** Your app initializes the check, runs its provider SDK, and submits confirmation itself.
 
 In both cases, follow the server-driven verification state rather than treating capture as the final verdict.
 

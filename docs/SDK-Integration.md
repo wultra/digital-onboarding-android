@@ -21,6 +21,18 @@ Add the core SDK to your app module:
 implementation("com.wultra.android.digitalonboarding:wultra-digital-onboarding:VERSION_DEFINITION")
 ```
 
+Add the managed modules for the steps your backend uses. The choice is independent for document scanning and presence check; the backend determines which steps occur and in what order.
+
+## Document scanning
+
+SDK-managed document scanning requires **Android 9** (API level 28) or newer. Add the module from Maven Central at the same version as the core SDK:
+
+```kotlin
+implementation("com.wultra.android.digitalonboarding:wultra-digital-onboarding-document-scanning:VERSION_DEFINITION")
+```
+
+You don't need a separate BlinkID dependency. See [Document Scanning](Document-Scanning.md) for backend prerequisites and usage. If you use [app-managed document scanning](App-Managed-Document-Scanning.md), you don't need the module. Check your provider's Android requirements.
+
 ## Presence check
 
 SDK-managed presence checks require **Android 10** (API level 29) or newer. The liveness module is available from Maven Central, but its runtime dependency requires the iProov Maven repository. Add this entry to `dependencyResolutionManagement.repositories` in `settings.gradle.kts`:
@@ -38,7 +50,7 @@ Add the liveness module to your app at the same version as the core SDK:
 implementation("com.wultra.android.digitalonboarding:wultra-digital-onboarding-liveness-verification:VERSION_DEFINITION")
 ```
 
-You don't need a separate iProov dependency. See [Presence Check](Presence-Check.md) for backend prerequisites and usage. If you already use the [legacy app-managed flow](App-Managed-Presence-Check.md), you don't need the liveness module. Check your provider's Android requirements.
+You don't need a separate iProov dependency. See [Presence Check](Presence-Check.md) for backend prerequisites and usage. If you use [app-managed presence checks](App-Managed-Presence-Check.md), you don't need the liveness module. Check your provider's Android requirements.
 
 ## Read next
 

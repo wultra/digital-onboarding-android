@@ -23,7 +23,10 @@ enum class VerificationState {
     INTRO,
     /** Show document selection to the user */
     DOCUMENTS_TO_SCAN_SELECT,
-    /** User should scan documents */
+    /**
+     * User should scan documents. With an optional provider module, call
+     * `scanDocument`; custom integrations can use the opt-in low-level APIs.
+     */
     SCAN_DOCUMENT,
     /** The system is processing data */
     PROCESSING,
