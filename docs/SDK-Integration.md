@@ -31,7 +31,7 @@ SDK-managed document scanning requires **Android 9** (API level 28) or newer. Ad
 implementation("com.wultra.android.digitalonboarding:wultra-digital-onboarding-document-scanning:VERSION_DEFINITION")
 ```
 
-You don't need a separate BlinkID dependency. See [Document Scanning](Document-Scanning.md) for backend prerequisites and usage. If you use [app-managed document scanning](App-Managed-Document-Scanning.md), you don't need the module. Check your provider's Android requirements.
+You don't need a separate BlinkID Verify dependency. See [Document Scanning](Document-Scanning.md) for backend prerequisites and usage. If you use [app-managed document scanning](App-Managed-Document-Scanning.md), you don't need the module. Check your provider's Android requirements.
 
 ## Presence check
 
