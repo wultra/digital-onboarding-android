@@ -17,27 +17,29 @@
 package com.wultra.android.digitalonboarding
 
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Matrix
 import androidx.activity.ComponentActivity
 import androidx.annotation.MainThread
-import com.microblink.blinkid.core.BlinkIdSdk
-import com.microblink.blinkid.core.result.ScanningSide
-import com.microblink.blinkid.core.session.BlinkIdScanningResult
+import com.microblink.blinkidverify.core.BlinkIdVerifySdk
+import com.microblink.blinkidverify.core.data.model.result.BlinkIdVerifyCaptureResult
+import com.microblink.blinkidverify.core.data.model.result.EncodedImage
+import com.microblink.blinkidverify.core.image.ImageRotation
+import com.microblink.blinkidverify.core.image.toDegrees
+import com.wultra.android.digitalonboarding.VerificationService.DocumentScanSelection
 import com.wultra.android.digitalonboarding.documentscanning.ActiveScanSession
 import com.wultra.android.digitalonboarding.documentscanning.CapturedDocument
 import com.wultra.android.digitalonboarding.documentscanning.CapturedSide
 import com.wultra.android.digitalonboarding.documentscanning.DocumentScanSessionStore
-import com.wultra.android.digitalonboarding.VerificationService.DocumentScanSelection
 import com.wultra.android.digitalonboarding.documentscanning.DocumentScanningBackend
 import com.wultra.android.digitalonboarding.documentscanning.DocumentScanningFlow
 import com.wultra.android.digitalonboarding.documentscanning.DocumentScanningSession
 import com.wultra.android.digitalonboarding.documentscanning.WDODocumentScanActivity
-import com.wultra.android.digitalonboarding.documentscanning.toBlinkIdCameraSettings
-import com.wultra.android.digitalonboarding.documentscanning.toBlinkIdSdkSettings
-import com.wultra.android.digitalonboarding.documentscanning.toBlinkIdSessionSettings
-import com.wultra.android.digitalonboarding.documentscanning.toBlinkIdUiSettings
-import com.wultra.android.digitalonboarding.documentscanning.toBlinkIdUxSettings
-import com.wultra.android.digitalonboarding.documentscanning.toWdoDocumentType
-import com.wultra.android.digitalonboarding.documentscanning.toWdoResult
+import com.wultra.android.digitalonboarding.documentscanning.toVerifyCameraSettings
+import com.wultra.android.digitalonboarding.documentscanning.toVerifySdkSettings
+import com.wultra.android.digitalonboarding.documentscanning.toVerifySessionSettings
+import com.wultra.android.digitalonboarding.documentscanning.toVerifyUiSettings
+import com.wultra.android.digitalonboarding.documentscanning.toVerifyUxSettings
 import com.wultra.android.digitalonboarding.log.WDOLogger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
@@ -57,9 +59,7 @@ private const val JPEG_COMPRESSION_QUALITY = 90
  * If verification advances or the app replaces the selection during capture, the scan is not uploaded.
  *
  * @param activity Host activity used to launch the internal scanning screen.
- * @param configuration Provider-neutral scanner configuration.
- * @param onDocumentScanned Optional hook invoked with extracted OCR data before upload. Return
- * [WDODocumentScanDecision.SUBMIT] to upload or [WDODocumentScanDecision.CANCEL] to abort.
+ * @param configuration Scanner configuration.
  * @param progressCallback Optional progress listener.
  * @throws WDODocumentScanningException if the scan or upload cannot complete.
  */
@@ -68,21 +68,19 @@ private const val JPEG_COMPRESSION_QUALITY = 90
 suspend fun VerificationService.scanDocument(
     activity: ComponentActivity,
     configuration: WDODocumentScanningConfiguration = WDODocumentScanningConfiguration(),
-    onDocumentScanned: (suspend (WDODocumentScanResult) -> WDODocumentScanDecision)? = null,
     progressCallback: ((WDODocumentScanningStatus) -> Unit)? = null
 ): VerificationService.Success {
     val backend = VerificationServiceDocumentScanningBackend(this)
     val appContext = integrationAppContext
-    return DocumentScanningFlow(backend, configuration.documents) { licenseKey, requestedDocumentType ->
-        val sdkSettings = configuration.sdkSettings.toBlinkIdSdkSettings(licenseKey)
-        val sdk = BlinkIdSdk.initializeSdk(appContext, sdkSettings).getOrThrow()
-        BlinkIdDocumentScanningSession(
+    return DocumentScanningFlow(backend, configuration.documents) { licenseKey ->
+        val sdkSettings = configuration.sdkSettings.toVerifySdkSettings(licenseKey)
+        val sdk = BlinkIdVerifySdk.initializeSdk(appContext, sdkSettings).getOrThrow()
+        BlinkIdVerifyDocumentScanningSession(
             activity = activity,
             sdk = sdk,
-            configuration = configuration,
-            requestedDocumentType = requestedDocumentType
+            configuration = configuration
         )
-    }.run(onDocumentScanned, progressCallback)
+    }.run(progressCallback)
 }
 
 @OptIn(WDOCustomIntegrationApi::class)
@@ -113,24 +111,23 @@ private class VerificationServiceDocumentScanningBackend(
         }
 }
 
-private class BlinkIdDocumentScanningSession(
+private class BlinkIdVerifyDocumentScanningSession(
     private val activity: ComponentActivity,
-    private val sdk: BlinkIdSdk,
-    private val configuration: WDODocumentScanningConfiguration,
-    private val requestedDocumentType: DocumentType
-) : DocumentScanningSession<WDODocumentScanResult> {
-    override suspend fun scan(): CapturedDocument<WDODocumentScanResult>? {
-        val deferred = CompletableDeferred<BlinkIdScanningResult?>()
+    private val sdk: BlinkIdVerifySdk,
+    private val configuration: WDODocumentScanningConfiguration
+) : DocumentScanningSession {
+    override suspend fun scan(): CapturedDocument? {
+        val deferred = CompletableDeferred<BlinkIdVerifyCaptureResult?>()
         val activeSession = ActiveScanSession(
             sdk = sdk,
-            sessionSettings = configuration.sessionSettings.toBlinkIdSessionSettings(),
-            uxSettings = configuration.uxSettings.toBlinkIdUxSettings(),
-            uiSettings = configuration.uiSettings.toBlinkIdUiSettings(),
-            cameraSettings = configuration.cameraSettings.toBlinkIdCameraSettings(),
+            sessionSettings = configuration.sessionSettings.toVerifySessionSettings(),
+            uxSettings = configuration.uxSettings.toVerifyUxSettings(),
+            uiSettings = configuration.uiSettings.toVerifyUiSettings(),
+            cameraSettings = configuration.cameraSettings.toVerifyCameraSettings(),
             result = deferred
         )
         val sessionId = DocumentScanSessionStore.put(activeSession)
-        val scanResult = try {
+        val captureResult = try {
             withContext(Dispatchers.Main.immediate) {
                 if (activity.isFinishing || activity.isDestroyed) {
                     throw WDODocumentScanningException(WDODocumentScanningException.Reason.INVALID_STATE)
@@ -144,15 +141,9 @@ private class BlinkIdDocumentScanningSession(
         } ?: return null
 
         val sides = withContext(Dispatchers.Default) {
-            extractCapturedSides(scanResult)
+            extractCapturedSides(captureResult)
         }
-        val recognizedType = scanResult.documentClassInfo?.documentType?.id?.toWdoDocumentType()
-        return CapturedDocument(
-            result = scanResult.toWdoResult(requestedDocumentType),
-            recognizedType = recognizedType,
-            sides = sides,
-            recognizedCountry = scanResult.documentClassInfo?.isoAlpha3CountryCode
-        )
+        return CapturedDocument(sides = sides)
     }
 
     @OptIn(WDOCustomIntegrationApi::class)
@@ -167,21 +158,57 @@ private class BlinkIdDocumentScanningSession(
             }
         }
     }
+}
 
-    private fun extractCapturedSides(result: BlinkIdScanningResult): List<CapturedSide> {
-        val mappings = listOf(
-            ScanningSide.First to DocumentSide.FRONT,
-            ScanningSide.Second to DocumentSide.BACK
-        )
-        return mappings.mapNotNull { (scanningSide, documentSide) ->
-            val bitmap = result.inputImage(scanningSide)?.bitmap ?: return@mapNotNull null
-            CapturedSide(documentSide, encodeJpeg(bitmap))
-        }
+internal fun extractCapturedSides(
+    result: BlinkIdVerifyCaptureResult,
+    rotateJpeg: (ByteArray, Int) -> ByteArray = ::rotateJpegBytes
+): List<CapturedSide> = extractCapturedSides(
+    frontCameraFrame = result.frontCameraFrame,
+    backCameraFrame = result.backCameraFrame,
+    rotateJpeg = rotateJpeg
+)
+
+internal fun extractCapturedSides(
+    frontCameraFrame: EncodedImage?,
+    backCameraFrame: EncodedImage?,
+    rotateJpeg: (ByteArray, Int) -> ByteArray = ::rotateJpegBytes
+): List<CapturedSide> {
+    val frames = listOf(
+        frontCameraFrame to DocumentSide.FRONT,
+        backCameraFrame to DocumentSide.BACK
+    )
+    return frames.mapNotNull { (frame, side) ->
+        frame ?: return@mapNotNull null
+        CapturedSide(side, normalizeEncodedImage(frame, rotateJpeg))
     }
+}
 
-    private fun encodeJpeg(bitmap: Bitmap): ByteArray {
+private fun normalizeEncodedImage(
+    image: EncodedImage,
+    rotateJpeg: (ByteArray, Int) -> ByteArray
+): ByteArray {
+    if (image.jpegBytes.isEmpty()) return ByteArray(0)
+    if (image.orientation == ImageRotation.Rotation0) return image.jpegBytes
+    return rotateJpeg(image.jpegBytes, image.orientation.toDegrees())
+}
+
+private fun rotateJpegBytes(jpegBytes: ByteArray, degrees: Int): ByteArray {
+    val source = BitmapFactory.decodeByteArray(jpegBytes, 0, jpegBytes.size) ?: return ByteArray(0)
+    val rotated = try {
+        val matrix = Matrix().apply { postRotate(degrees.toFloat()) }
+        Bitmap.createBitmap(source, 0, 0, source.width, source.height, matrix, true)
+    } finally {
+        source.recycle()
+    }
+    return try {
         val output = ByteArrayOutputStream()
-        bitmap.compress(Bitmap.CompressFormat.JPEG, JPEG_COMPRESSION_QUALITY, output)
-        return output.toByteArray()
+        if (rotated.compress(Bitmap.CompressFormat.JPEG, JPEG_COMPRESSION_QUALITY, output)) {
+            output.toByteArray()
+        } else {
+            ByteArray(0)
+        }
+    } finally {
+        rotated.recycle()
     }
 }

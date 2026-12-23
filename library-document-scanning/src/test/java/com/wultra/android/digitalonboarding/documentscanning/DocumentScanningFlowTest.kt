@@ -8,7 +8,6 @@
 
 package com.wultra.android.digitalonboarding.documentscanning
 
-import com.microblink.blinkid.core.result.classinfo.DocumentTypeId
 import com.wultra.android.digitalonboarding.DocumentFile
 import com.wultra.android.digitalonboarding.DocumentSide
 import com.wultra.android.digitalonboarding.ProcessingItem
@@ -16,8 +15,6 @@ import com.wultra.android.digitalonboarding.ScannedDocument
 import com.wultra.android.digitalonboarding.VerificationService
 import com.wultra.android.digitalonboarding.VerificationService.DocumentScanSelection
 import com.wultra.android.digitalonboarding.VerificationStateProcessingData
-import com.wultra.android.digitalonboarding.WDODocumentScanDecision
-import com.wultra.android.digitalonboarding.WDODocumentScanningConfiguration
 import com.wultra.android.digitalonboarding.WDODocumentScanningException
 import com.wultra.android.digitalonboarding.WDODocumentScanningStatus
 import com.wultra.android.digitalonboarding.WDOResult
@@ -26,12 +23,10 @@ import com.wultra.android.digitalonboarding.networking.model.ConfigurationDocume
 import com.wultra.android.digitalonboarding.networking.model.ConfigurationDocuments
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -80,20 +75,21 @@ class DocumentScanningFlowTest {
         }
     }
 
-    private class Session : DocumentScanningSession<String> {
-        var captured: CapturedDocument<String>? = CapturedDocument(
-            "result",
-            "PASSPORT",
+    private class Session : DocumentScanningSession {
+        var captured: CapturedDocument? = CapturedDocument(
             listOf(CapturedSide(DocumentSide.FRONT, byteArrayOf(1)))
         )
         var scanFailure: Exception? = null
         var closed = false
 
-        override suspend fun scan(): CapturedDocument<String>? {
+        override suspend fun scan(): CapturedDocument? {
             scanFailure?.let { throw it }
             return captured
         }
-        override suspend fun close() { closed = true }
+
+        override suspend fun close() {
+            closed = true
+        }
     }
 
     private suspend fun expectFailure(
@@ -114,10 +110,11 @@ class DocumentScanningFlowTest {
         val backend = Backend()
         val session = Session()
         val statuses = mutableListOf<WDODocumentScanningStatus>()
-        val flow = DocumentScanningFlow(backend) { _, _ -> session }
+        val flow = DocumentScanningFlow(backend) { _ -> session }
 
-        flow.run({ WDODocumentScanDecision.SUBMIT }, statuses::add)
+        val result = flow.run(statuses::add)
 
+        assertEquals(ProcessingItem.DOCUMENT_UPLOAD, (result.state as VerificationStateProcessingData).processingItem)
         assertEquals("PASSPORT", backend.submitted?.single()?.type)
         assertEquals(DocumentSide.FRONT, backend.submitted?.single()?.side)
         assertTrue(session.closed)
@@ -126,52 +123,26 @@ class DocumentScanningFlowTest {
     }
 
     @Test
-    fun `OCR review waits for confirmation before uploading and returns the next state`() = runTest {
-        val backend = Backend()
-        val session = Session()
-        val flow = DocumentScanningFlow(backend) { _, _ -> session }
-        val decision = CompletableDeferred<WDODocumentScanDecision>()
-
-        val scan = async(start = CoroutineStart.UNDISPATCHED) {
-            flow.run(
-                onDocumentScanned = { result ->
-                    assertEquals("result", result)
-                    decision.await()
-                },
-                progress = null
-            )
-        }
-
-        assertTrue(session.closed)
-        assertEquals(0, backend.submissions)
-        decision.complete(WDODocumentScanDecision.SUBMIT)
-
-        val state = scan.await().state as VerificationStateProcessingData
-        assertEquals(1, backend.submissions)
-        assertEquals(ProcessingItem.DOCUMENT_UPLOAD, state.processingItem)
-    }
-
-    @Test
     fun `already running does not release another integration`() = runTest {
         val backend = Backend().apply { acquired = true }
-        val flow = DocumentScanningFlow(backend) { _, _ -> Session() }
-        expectFailure(WDODocumentScanningException.Reason.ALREADY_IN_PROGRESS) { flow.run(null, null) }
+        val flow = DocumentScanningFlow(backend) { _ -> Session() }
+        expectFailure(WDODocumentScanningException.Reason.ALREADY_IN_PROGRESS) { flow.run(null) }
         assertTrue(backend.acquired)
     }
 
     @Test
     fun `missing selected document releases guard`() = runTest {
         val backend = Backend().apply { snapshot = DocumentScanSelection("process", null) }
-        val flow = DocumentScanningFlow(backend) { _, _ -> Session() }
-        expectFailure(WDODocumentScanningException.Reason.MISSING_DOCUMENT_TO_SCAN) { flow.run(null, null) }
+        val flow = DocumentScanningFlow(backend) { _ -> Session() }
+        expectFailure(WDODocumentScanningException.Reason.MISSING_DOCUMENT_TO_SCAN) { flow.run(null) }
         assertFalse(backend.acquired)
     }
 
     @Test
     fun `invalid state is rejected before fetching the license`() = runTest {
         val backend = Backend().apply { snapshot = null }
-        val flow = DocumentScanningFlow(backend) { _, _ -> Session() }
-        expectFailure(WDODocumentScanningException.Reason.INVALID_STATE) { flow.run(null, null) }
+        val flow = DocumentScanningFlow(backend) { _ -> Session() }
+        expectFailure(WDODocumentScanningException.Reason.INVALID_STATE) { flow.run(null) }
         assertFalse(backend.acquired)
     }
 
@@ -181,9 +152,9 @@ class DocumentScanningFlowTest {
         val failure = WDODocumentScanningException(WDODocumentScanningException.Reason.INVALID_STATE)
         val session = Session().apply { scanFailure = failure }
         val statuses = mutableListOf<WDODocumentScanningStatus>()
-        val flow = DocumentScanningFlow(backend) { _, _ -> session }
+        val flow = DocumentScanningFlow(backend) { _ -> session }
 
-        assertSame(failure, expectFailure(failure.reason) { flow.run(null, statuses::add) })
+        assertSame(failure, expectFailure(failure.reason) { flow.run(statuses::add) })
         assertSame(failure, (statuses.last() as WDODocumentScanningStatus.Error).error)
         assertEquals(0, backend.submissions)
         assertTrue(session.closed)
@@ -193,91 +164,27 @@ class DocumentScanningFlowTest {
     @Test
     fun `license and upload failures are reported`() = runTest {
         val backend = Backend().apply { licenseFailure = IllegalStateException() }
-        val flow = DocumentScanningFlow(backend) { _, _ -> Session() }
-        expectFailure(WDODocumentScanningException.Reason.LICENSE_RETRIEVAL_FAILED) { flow.run(null, null) }
+        val flow = DocumentScanningFlow(backend) { _ -> Session() }
+        expectFailure(WDODocumentScanningException.Reason.LICENSE_RETRIEVAL_FAILED) { flow.run(null) }
         backend.licenseFailure = null
         backend.uploadFailure = IllegalStateException()
-        expectFailure(WDODocumentScanningException.Reason.DOCUMENT_UPLOAD_FAILED) { flow.run(null, null) }
+        expectFailure(WDODocumentScanningException.Reason.DOCUMENT_UPLOAD_FAILED) { flow.run(null) }
         assertFalse(backend.acquired)
     }
 
     @Test
-    fun `cancel and mismatched documents are never uploaded`() = runTest {
+    fun `user cancel is never uploaded`() = runTest {
         val backend = Backend()
-        val session = Session()
-        val flow = DocumentScanningFlow(backend) { _, _ -> session }
-        expectFailure(WDODocumentScanningException.Reason.USER_CANCELLED) {
-            flow.run({ WDODocumentScanDecision.CANCEL }, null)
-        }
-        session.captured = CapturedDocument("result", "ID_CARD", listOf(CapturedSide(DocumentSide.FRONT, byteArrayOf(1))))
-        expectFailure(WDODocumentScanningException.Reason.DOCUMENT_MISMATCH) { flow.run(null, null) }
-        session.captured = null
-        expectFailure(WDODocumentScanningException.Reason.USER_CANCELLED) { flow.run(null, null) }
+        val session = Session().apply { captured = null }
+        val statuses = mutableListOf<WDODocumentScanningStatus>()
+        val flow = DocumentScanningFlow(backend) { _ -> session }
+
+        expectFailure(WDODocumentScanningException.Reason.USER_CANCELLED) { flow.run(statuses::add) }
         assertEquals(null, backend.submitted)
+        assertTrue(statuses.last() is WDODocumentScanningStatus.UserCancel)
+        assertTrue(session.closed)
         assertFalse(backend.acquired)
     }
-
-    @Test
-    fun `unknown recognized type and alternate driving licence spelling are allowed`() = runTest {
-        val backend = Backend().apply {
-            snapshot = DocumentScanSelection("process", ScannedDocument("DRIVING_LICENCE"))
-        }
-        val session = Session().apply {
-            captured = CapturedDocument("result", "DRIVING_LICENSE", listOf(CapturedSide(DocumentSide.FRONT, byteArrayOf(1))))
-        }
-        DocumentScanningFlow(backend) { _, _ -> session }.run(null, null)
-        assertEquals("DRIVING_LICENCE", backend.submitted?.single()?.type)
-
-        backend.submitted = null
-        session.captured = CapturedDocument("result", null, listOf(CapturedSide(DocumentSide.FRONT, byteArrayOf(2))))
-        DocumentScanningFlow(backend) { _, _ -> session }.run(null, null)
-        assertEquals("DRIVING_LICENCE", backend.submitted?.single()?.type)
-    }
-
-    @Test
-    fun `wrong issuing country is rejected before OCR review or upload`() = runTest {
-        val backend = Backend()
-        val session = Session()
-        session.captured = session.captured?.copy(recognizedCountry = "SVK")
-        val flow = DocumentScanningFlow(backend, passportRequirements("CZE", "DEU")) { _, _ -> session }
-
-        expectFailure(WDODocumentScanningException.Reason.COUNTRY_MISMATCH) {
-            flow.run({ error("Mismatched scan must not reach OCR review") }, null)
-        }
-        assertEquals(0, backend.submissions)
-        assertFalse(backend.acquired)
-    }
-
-    @Test
-    fun `issuing country comparison ignores case and skips missing codes`() = runTest {
-        for ((configured, recognized) in listOf("CZE" to "cze", "CZE" to null, null to "SVK")) {
-            val backend = Backend()
-            val session = Session()
-            session.captured = session.captured?.copy(recognizedCountry = recognized)
-
-            DocumentScanningFlow(backend, passportRequirements(configured)) { _, _ -> session }.run(null, null)
-
-            assertEquals(1, backend.submissions)
-        }
-    }
-
-    @Test
-    fun `later groups can allow a different issuing country or any country`() = runTest {
-        for (alternate in listOf("SVK", null)) {
-            val backend = Backend()
-            val session = Session()
-            session.captured = session.captured?.copy(recognizedCountry = "svk")
-
-            DocumentScanningFlow(backend, passportRequirements("CZE", alternate)) { _, _ -> session }.run(null, null)
-
-            assertEquals(1, backend.submissions)
-        }
-    }
-
-    private fun passportRequirements(vararg countries: String?) = ConfigurationDocuments(
-        totalRequiredDocumentsCount = 1,
-        groups = countries.map { ConfigurationDocumentGroup(1, listOf(ConfigurationDocument("PASSPORT", 1, it))) }
-    )
 
     @Test
     fun `multi-side re-upload preserves the original server ID for each side`() = runTest {
@@ -287,15 +194,13 @@ class DocumentScanningFlowTest {
         }
         val session = Session().apply {
             captured = CapturedDocument(
-                "result",
-                "ID_CARD",
                 listOf(
                     CapturedSide(DocumentSide.FRONT, byteArrayOf(1)),
                     CapturedSide(DocumentSide.BACK, byteArrayOf(2))
                 )
             )
         }
-        DocumentScanningFlow(backend) { _, _ -> session }.run(null, null)
+        DocumentScanningFlow(backend) { _ -> session }.run(null)
 
         val submitted = backend.submitted.orEmpty()
         assertEquals(2, submitted.size)
@@ -308,25 +213,12 @@ class DocumentScanningFlowTest {
     }
 
     @Test
-    fun `process change in callback prevents upload`() = runTest {
-        val backend = Backend()
-        val flow = DocumentScanningFlow(backend) { _, _ -> Session() }
-        expectFailure(WDODocumentScanningException.Reason.INVALID_STATE) {
-            flow.run({
-                backend.snapshot = DocumentScanSelection("other", ScannedDocument("PASSPORT"))
-                WDODocumentScanDecision.SUBMIT
-            }, null)
-        }
-        assertEquals(null, backend.submitted)
-    }
-
-    @Test
     fun `replacement selection of same document type prevents upload`() = runTest {
         val backend = Backend()
-        val flow = DocumentScanningFlow(backend) { _, _ -> Session() }
+        val flow = DocumentScanningFlow(backend) { _ -> Session() }
 
         expectFailure(WDODocumentScanningException.Reason.INVALID_STATE) {
-            flow.run(null) { status ->
+            flow.run { status ->
                 if (status is WDODocumentScanningStatus.UploadingDocuments) {
                     backend.snapshot = DocumentScanSelection("process", ScannedDocument("PASSPORT"))
                 }
@@ -337,16 +229,60 @@ class DocumentScanningFlowTest {
     }
 
     @Test
-    fun `missing images never reach OCR review or upload`() = runTest {
+    fun `missing images or missing front side are rejected without upload`() = runTest {
         val backend = Backend()
-        val session = Session().apply { captured = CapturedDocument("result", null, emptyList()) }
-        val flow = DocumentScanningFlow(backend) { _, _ -> session }
+        val emptySession = Session().apply { captured = CapturedDocument(emptyList()) }
         expectFailure(WDODocumentScanningException.Reason.MISSING_CAPTURED_IMAGES) {
-            flow.run({ error("A scan without images must not reach OCR review") }, null)
+            DocumentScanningFlow(backend) { _ -> emptySession }.run(null)
+        }
+        assertTrue(emptySession.closed)
+
+        val backOnlySession = Session().apply {
+            captured = CapturedDocument(listOf(CapturedSide(DocumentSide.BACK, byteArrayOf(1))))
+        }
+        expectFailure(WDODocumentScanningException.Reason.MISSING_CAPTURED_IMAGES) {
+            DocumentScanningFlow(backend) { _ -> backOnlySession }.run(null)
         }
         assertEquals(null, backend.submitted)
-        assertTrue(session.closed)
         assertFalse(backend.acquired)
+    }
+
+    @Test
+    fun `two-sided configured document requires back side and normalizes driving licence spelling`() = runTest {
+        val requirements = ConfigurationDocuments(
+            totalRequiredDocumentsCount = 1,
+            groups = listOf(
+                ConfigurationDocumentGroup(
+                    1,
+                    listOf(
+                        ConfigurationDocument("PASSPORT", 1, null),
+                        ConfigurationDocument("DRIVING_LICENSE", 2, null)
+                    )
+                )
+            )
+        )
+        val backend = Backend().apply {
+            snapshot = DocumentScanSelection("process", ScannedDocument("DRIVING_LICENCE"))
+        }
+        val frontOnlySession = Session().apply {
+            captured = CapturedDocument(listOf(CapturedSide(DocumentSide.FRONT, byteArrayOf(1))))
+        }
+        expectFailure(WDODocumentScanningException.Reason.MISSING_CAPTURED_IMAGES) {
+            DocumentScanningFlow(backend, requirements) { _ -> frontOnlySession }.run(null)
+        }
+        assertEquals(0, backend.submissions)
+
+        val twoSideSession = Session().apply {
+            captured = CapturedDocument(
+                listOf(
+                    CapturedSide(DocumentSide.FRONT, byteArrayOf(1)),
+                    CapturedSide(DocumentSide.BACK, byteArrayOf(2))
+                )
+            )
+        }
+        DocumentScanningFlow(backend, requirements) { _ -> twoSideSession }.run(null)
+        assertEquals(1, backend.submissions)
+        assertEquals(2, backend.submitted?.size)
     }
 
     @Test
@@ -354,15 +290,15 @@ class DocumentScanningFlowTest {
         val pendingSubmission = CompletableDeferred<Unit>()
         val backend = Backend().apply { this.pendingSubmission = pendingSubmission }
         val statuses = mutableListOf<WDODocumentScanningStatus>()
-        val flow = DocumentScanningFlow(backend) { _, _ -> Session() }
+        val flow = DocumentScanningFlow(backend) { _ -> Session() }
 
         val job = launch(start = CoroutineStart.UNDISPATCHED) {
-            flow.run(null, statuses::add)
+            flow.run(statuses::add)
         }
         assertEquals(1, backend.submissions)
 
         job.cancel()
-        expectFailure(WDODocumentScanningException.Reason.ALREADY_IN_PROGRESS) { flow.run(null, null) }
+        expectFailure(WDODocumentScanningException.Reason.ALREADY_IN_PROGRESS) { flow.run(null) }
         assertTrue(backend.acquired)
         assertFalse(job.isCompleted)
 
@@ -378,28 +314,16 @@ class DocumentScanningFlowTest {
         val backend = Backend()
         val secret = RuntimeException("secret-license-token")
         val initError = expectFailure(WDODocumentScanningException.Reason.SDK_INITIALIZATION_FAILED) {
-            DocumentScanningFlow<String>(backend) { _, _ -> throw secret }.run(null, null)
+            DocumentScanningFlow(backend) { _ -> throw secret }.run(null)
         }
         assertFalse(initError.originalError === secret)
         assertFalse(initError.originalError?.message.orEmpty().contains("secret-license-token"))
 
         val session = Session().apply { scanFailure = secret }
         val scanError = expectFailure(WDODocumentScanningException.Reason.VENDOR_ERROR) {
-            DocumentScanningFlow(backend) { _, _ -> session }.run(null, null)
+            DocumentScanningFlow(backend) { _ -> session }.run(null)
         }
         assertFalse(scanError.originalError === secret)
         assertTrue(session.closed)
-    }
-
-    @Test
-    fun `default configuration enables input images and maps BlinkID document types`() {
-        val config = WDODocumentScanningConfiguration()
-        val mapped = config.sessionSettings.toBlinkIdSessionSettings()
-        assertTrue(mapped.scanningSettings.documentCaptureModule?.inputImageReturnEnabled == true)
-        assertEquals("PASSPORT", DocumentTypeId.Passport.toWdoDocumentType())
-        assertEquals("ID_CARD", DocumentTypeId.Id.toWdoDocumentType())
-        assertEquals("DRIVING_LICENSE", DocumentTypeId.Dl.toWdoDocumentType())
-        assertNull(DocumentTypeId.None.toWdoDocumentType())
-        assertNull(DocumentTypeId.HealthInsuranceCard.toWdoDocumentType())
     }
 }
