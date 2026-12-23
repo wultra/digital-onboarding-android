@@ -30,17 +30,9 @@ class WDODocumentScanningException(
         MISSING_DOCUMENT_TO_SCAN,
         LICENSE_RETRIEVAL_FAILED,
         SDK_INITIALIZATION_FAILED,
-        DOCUMENT_MISMATCH,
         MISSING_CAPTURED_IMAGES,
         USER_CANCELLED,
         DOCUMENT_UPLOAD_FAILED,
-        VENDOR_ERROR,
-        COUNTRY_MISMATCH
+        VENDOR_ERROR
     }
-}
-
-/** Decision made after inspecting an extracted result and before upload. */
-enum class WDODocumentScanDecision {
-    SUBMIT,
-    CANCEL
 }

@@ -33,12 +33,22 @@ afterEvaluate {
                 check(core.size == 1) { "Expected exactly one core library dependency in the POM" }
                 ((core.single().get("artifactId") as NodeList).single() as Node)
                     .setValue("wultra-digital-onboarding")
+                val expectedRuntimeCoordinates = setOf(
+                    "com.microblink:blinkid-verify-ux",
+                    "org.jetbrains.kotlinx:kotlinx-coroutines-android",
+                    "androidx.activity:activity-compose",
+                    "androidx.compose.ui:ui",
+                    "androidx.compose.ui:ui-graphics",
+                    "androidx.compose.ui:ui-text",
+                    "androidx.compose.foundation:foundation",
+                    "androidx.compose.animation:animation"
+                )
                 val runtimeDependencies = dependencies.filter {
-                    (it.field("groupId") == "com.microblink" && it.field("artifactId") == "blinkid-ux") ||
-                        (it.field("groupId") == "org.jetbrains.kotlinx" && it.field("artifactId") == "kotlinx-coroutines-android") ||
-                        (it.field("groupId") == "androidx.activity" && it.field("artifactId") == "activity-compose")
+                    "${it.field("groupId")}:${it.field("artifactId")}" in expectedRuntimeCoordinates
                 }
-                check(runtimeDependencies.size == 3) { "Expected BlinkID, coroutines and activity-compose dependencies in the POM" }
+                check(runtimeDependencies.size == expectedRuntimeCoordinates.size) {
+                    "Expected BlinkID Verify, coroutines, activity-compose, and Compose UI dependencies in the POM"
+                }
                 runtimeDependencies.forEach { it.appendNode("scope", "runtime") }
             }
         }
@@ -71,11 +81,19 @@ android {
     }
 }
 
+val composeUiVersion = "1.11.2"
+
 dependencies {
     api(project(":library"))
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
-    implementation("androidx.activity:activity-compose:1.10.0")
-    implementation("com.microblink:blinkid-ux:8002.0.0")
+    implementation("androidx.activity:activity-compose:1.13.0")
+    // blinkid-verify-ux 4000.x is compiled against Compose UI 1.11+ (Painter.$stable)
+    implementation("androidx.compose.ui:ui:$composeUiVersion")
+    implementation("androidx.compose.ui:ui-graphics:$composeUiVersion")
+    implementation("androidx.compose.ui:ui-text:$composeUiVersion")
+    implementation("androidx.compose.foundation:foundation:$composeUiVersion")
+    implementation("androidx.compose.animation:animation:$composeUiVersion")
+    implementation("com.microblink:blinkid-verify-ux:4000.0.1")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")
     testImplementation("com.wultra.android.powerauth:powerauth-networking:3.0.0")

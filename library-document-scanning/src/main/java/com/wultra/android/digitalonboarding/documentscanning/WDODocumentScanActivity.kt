@@ -21,25 +21,26 @@ import android.os.Bundle
 import android.view.WindowManager.LayoutParams.FLAG_SECURE
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import com.microblink.blinkid.core.BlinkIdSdk
-import com.microblink.blinkid.core.session.BlinkIdScanningResult
-import com.microblink.blinkid.core.session.BlinkIdSessionSettings
-import com.microblink.blinkid.ux.BlinkIdCameraScanningScreen
-import com.microblink.blinkid.ux.UiSettings
-import com.microblink.blinkid.ux.camera.CameraSettings
-import com.microblink.blinkid.ux.settings.BlinkIdUxSettings
+import com.microblink.blinkidverify.core.BlinkIdVerifySdk
+import com.microblink.blinkidverify.core.capture.session.BlinkIdVerifySessionSettings
+import com.microblink.blinkidverify.core.data.model.result.BlinkIdVerifyCaptureResult
+import com.microblink.blinkidverify.ux.UiSettings
+import com.microblink.blinkidverify.ux.VerifyCameraScanningScreen
+import com.microblink.blinkidverify.ux.camera.CameraSettings
+import com.microblink.blinkidverify.ux.capture.settings.VerifyUxSettings
+import com.microblink.blinkidverify.ux.consent.BlinkIdVerifyConsentUxConfig
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.DisposableHandle
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
 internal class ActiveScanSession(
-    val sdk: BlinkIdSdk,
-    val sessionSettings: BlinkIdSessionSettings,
-    val uxSettings: BlinkIdUxSettings,
+    val sdk: BlinkIdVerifySdk,
+    val sessionSettings: BlinkIdVerifySessionSettings,
+    val uxSettings: VerifyUxSettings,
     val uiSettings: UiSettings,
     val cameraSettings: CameraSettings,
-    val result: CompletableDeferred<BlinkIdScanningResult?>
+    val result: CompletableDeferred<BlinkIdVerifyCaptureResult?>
 )
 
 internal object DocumentScanSessionStore {
@@ -86,14 +87,15 @@ internal class WDODocumentScanActivity : ComponentActivity() {
             }
         }
         setContent {
-            BlinkIdCameraScanningScreen(
-                blinkIdSdk = session.sdk,
+            VerifyCameraScanningScreen(
+                blinkIdVerifySdk = session.sdk,
                 uxSettings = session.uxSettings,
                 uiSettings = session.uiSettings,
                 cameraSettings = session.cameraSettings,
                 sessionSettings = session.sessionSettings,
-                onScanningSuccess = { session.result.complete(it) },
-                onScanningCanceled = { session.result.complete(null) }
+                consentUxConfig = BlinkIdVerifyConsentUxConfig.NoConsentNeeded,
+                onCaptureSuccess = { session.result.complete(it) },
+                onCaptureCanceled = { session.result.complete(null) }
             )
         }
     }
