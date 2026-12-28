@@ -181,7 +181,10 @@ private class BlinkIdDocumentScanningSession(
 
     private fun encodeJpeg(bitmap: Bitmap): ByteArray {
         val output = ByteArrayOutputStream()
-        bitmap.compress(Bitmap.CompressFormat.JPEG, JPEG_COMPRESSION_QUALITY, output)
-        return output.toByteArray()
+        return if (bitmap.compress(Bitmap.CompressFormat.JPEG, JPEG_COMPRESSION_QUALITY, output)) {
+            output.toByteArray()
+        } else {
+            ByteArray(0)
+        }
     }
 }

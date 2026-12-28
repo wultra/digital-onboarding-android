@@ -337,16 +337,66 @@ class DocumentScanningFlowTest {
     }
 
     @Test
-    fun `missing images never reach OCR review or upload`() = runTest {
+    fun `missing images or missing front side never reach OCR review or upload`() = runTest {
         val backend = Backend()
-        val session = Session().apply { captured = CapturedDocument("result", null, emptyList()) }
-        val flow = DocumentScanningFlow(backend) { _, _ -> session }
+        val emptySession = Session().apply { captured = CapturedDocument("result", null, emptyList()) }
         expectFailure(WDODocumentScanningException.Reason.MISSING_CAPTURED_IMAGES) {
-            flow.run({ error("A scan without images must not reach OCR review") }, null)
+            DocumentScanningFlow(backend) { _, _ -> emptySession }
+                .run({ error("A scan without images must not reach OCR review") }, null)
+        }
+        assertTrue(emptySession.closed)
+
+        val backOnlySession = Session().apply {
+            captured = CapturedDocument("result", null, listOf(CapturedSide(DocumentSide.BACK, byteArrayOf(1))))
+        }
+        expectFailure(WDODocumentScanningException.Reason.MISSING_CAPTURED_IMAGES) {
+            DocumentScanningFlow(backend) { _, _ -> backOnlySession }
+                .run({ error("A scan without front image must not reach OCR review") }, null)
         }
         assertEquals(null, backend.submitted)
-        assertTrue(session.closed)
+        assertTrue(backOnlySession.closed)
         assertFalse(backend.acquired)
+    }
+
+    @Test
+    fun `two-sided configured document requires back side and normalizes driving licence spelling`() = runTest {
+        val requirements = ConfigurationDocuments(
+            totalRequiredDocumentsCount = 1,
+            groups = listOf(
+                ConfigurationDocumentGroup(
+                    1,
+                    listOf(
+                        ConfigurationDocument("PASSPORT", 1, null),
+                        ConfigurationDocument("DRIVING_LICENSE", 2, null)
+                    )
+                )
+            )
+        )
+        val backend = Backend().apply {
+            snapshot = DocumentScanSelection("process", ScannedDocument("DRIVING_LICENCE"))
+        }
+        val frontOnlySession = Session().apply {
+            captured = CapturedDocument("result", "DRIVING_LICENSE", listOf(CapturedSide(DocumentSide.FRONT, byteArrayOf(1))))
+        }
+        expectFailure(WDODocumentScanningException.Reason.MISSING_CAPTURED_IMAGES) {
+            DocumentScanningFlow(backend, requirements) { _, _ -> frontOnlySession }
+                .run({ error("Incomplete two-sided scan must not reach OCR review") }, null)
+        }
+        assertEquals(0, backend.submissions)
+
+        val twoSideSession = Session().apply {
+            captured = CapturedDocument(
+                "result",
+                "DRIVING_LICENSE",
+                listOf(
+                    CapturedSide(DocumentSide.FRONT, byteArrayOf(1)),
+                    CapturedSide(DocumentSide.BACK, byteArrayOf(2))
+                )
+            )
+        }
+        DocumentScanningFlow(backend, requirements) { _, _ -> twoSideSession }.run(null, null)
+        assertEquals(1, backend.submissions)
+        assertEquals(2, backend.submitted?.size)
     }
 
     @Test
