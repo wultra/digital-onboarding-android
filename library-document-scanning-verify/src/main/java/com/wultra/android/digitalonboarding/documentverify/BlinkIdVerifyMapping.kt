@@ -14,7 +14,7 @@
  * and limitations under the License.
  */
 
-package com.wultra.android.digitalonboarding.documentscanning
+package com.wultra.android.digitalonboarding.documentverify
 
 import androidx.compose.ui.graphics.Color
 import com.microblink.blinkidverify.core.BlinkIdVerifySdkSettings
@@ -35,10 +35,10 @@ import com.microblink.blinkidverify.ux.theme.AccessibilityStrings
 import com.microblink.blinkidverify.ux.theme.ScanningStrings
 import com.microblink.blinkidverify.ux.theme.SdkStrings
 import com.microblink.blinkidverify.ux.theme.UiColors
-import com.wultra.android.digitalonboarding.WDODocumentScanningConfiguration
+import com.wultra.android.digitalonboarding.WDODocumentVerifyConfiguration
 import kotlin.time.Duration.Companion.milliseconds
 
-internal fun WDODocumentScanningConfiguration.SdkSettings.toVerifySdkSettings(
+internal fun WDODocumentVerifyConfiguration.SdkSettings.toVerifySdkSettings(
     licenseKey: String
 ): BlinkIdVerifySdkSettings {
     val defaultSettings = BlinkIdVerifySdkSettings(licenseKey = licenseKey)
@@ -52,17 +52,17 @@ internal fun WDODocumentScanningConfiguration.SdkSettings.toVerifySdkSettings(
     )
 }
 
-internal fun WDODocumentScanningConfiguration.RequestTimeout.toVerifyRequestTimeout(): RequestTimeout =
+internal fun WDODocumentVerifyConfiguration.RequestTimeout.toVerifyRequestTimeout(): RequestTimeout =
     RequestTimeout(
         connectionTimeout = connectionTimeoutMillis.milliseconds,
         writeTimeout = writeTimeoutMillis.milliseconds,
         readTimeout = readTimeoutMillis.milliseconds
     )
 
-internal fun WDODocumentScanningConfiguration.SessionSettings.toVerifySessionSettings(): BlinkIdVerifySessionSettings {
+internal fun WDODocumentVerifyConfiguration.SessionSettings.toVerifySessionSettings(): BlinkIdVerifySessionSettings {
     val mappedInputSource = when (inputImageSource) {
-        WDODocumentScanningConfiguration.InputImageSource.VIDEO -> InputImageSource.Video
-        WDODocumentScanningConfiguration.InputImageSource.PHOTO -> InputImageSource.Photo
+        WDODocumentVerifyConfiguration.InputImageSource.VIDEO -> InputImageSource.Video
+        WDODocumentVerifyConfiguration.InputImageSource.PHOTO -> InputImageSource.Photo
     }
     return BlinkIdVerifySessionSettings(
         inputImageSource = mappedInputSource,
@@ -70,7 +70,7 @@ internal fun WDODocumentScanningConfiguration.SessionSettings.toVerifySessionSet
     )
 }
 
-internal fun WDODocumentScanningConfiguration.ScanningSettings.toVerifyScanningSettings(): BlinkIdVerifyScanningSettings {
+internal fun WDODocumentVerifyConfiguration.ScanningSettings.toVerifyScanningSettings(): BlinkIdVerifyScanningSettings {
     return BlinkIdVerifyScanningSettings(
         scanUnsupportedBack = scanUnsupportedBack,
         scanPassportDataPageOnly = scanPassportDataPageOnly,
@@ -78,7 +78,7 @@ internal fun WDODocumentScanningConfiguration.ScanningSettings.toVerifyScanningS
     )
 }
 
-internal fun WDODocumentScanningConfiguration.ImageQualitySettings.toVerifyImageQualitySettings(): ImageQualitySettings =
+internal fun WDODocumentVerifyConfiguration.ImageQualitySettings.toVerifyImageQualitySettings(): ImageQualitySettings =
     ImageQualitySettings(
         blurMatchLevel = blurMatchLevel?.toVerifyMatchLevel(),
         glareMatchLevel = glareMatchLevel?.toVerifyMatchLevel(),
@@ -90,7 +90,7 @@ internal fun WDODocumentScanningConfiguration.ImageQualitySettings.toVerifyImage
         imageQualityInterpretation = imageQualityInterpretation?.toVerifyImageQualityInterpretation()
     )
 
-internal fun WDODocumentScanningConfiguration.UxSettings.toVerifyUxSettings(): VerifyUxSettings {
+internal fun WDODocumentVerifyConfiguration.UxSettings.toVerifyUxSettings(): VerifyUxSettings {
     val defaultUx = VerifyUxSettings()
     return defaultUx.copy(
         stepTimeoutDuration = stepTimeoutDurationMillis?.milliseconds ?: defaultUx.stepTimeoutDuration,
@@ -102,7 +102,7 @@ internal fun WDODocumentScanningConfiguration.UxSettings.toVerifyUxSettings(): V
     )
 }
 
-internal fun WDODocumentScanningConfiguration.UiSettings.toVerifyUiSettings(): UiSettings {
+internal fun WDODocumentVerifyConfiguration.UiSettings.toVerifyUiSettings(): UiSettings {
     val defaultUi = UiSettings()
     val mappedColors = uiColors?.let {
         UiColors(
@@ -154,22 +154,22 @@ internal fun WDODocumentScanningConfiguration.UiSettings.toVerifyUiSettings(): U
     )
 }
 
-internal fun WDODocumentScanningConfiguration.CameraSettings.toVerifyCameraSettings(): CameraSettings {
+internal fun WDODocumentVerifyConfiguration.CameraSettings.toVerifyCameraSettings(): CameraSettings {
     val defaultCamera = CameraSettings()
     val mappedLens = when (lensFacing) {
-        WDODocumentScanningConfiguration.CameraLensFacing.BACK -> CameraLensFacing.LensFacingBack
-        WDODocumentScanningConfiguration.CameraLensFacing.FRONT -> CameraLensFacing.LensFacingFront
+        WDODocumentVerifyConfiguration.CameraLensFacing.BACK -> CameraLensFacing.LensFacingBack
+        WDODocumentVerifyConfiguration.CameraLensFacing.FRONT -> CameraLensFacing.LensFacingFront
     }
     val mappedResolution = when (desiredResolution) {
-        WDODocumentScanningConfiguration.CameraResolution.RESOLUTION_720P -> Resolution.Resolution720p
-        WDODocumentScanningConfiguration.CameraResolution.RESOLUTION_1080P -> Resolution.Resolution1080p
-        WDODocumentScanningConfiguration.CameraResolution.RESOLUTION_2160P -> Resolution.Resolution2160p
-        WDODocumentScanningConfiguration.CameraResolution.RESOLUTION_4320P -> Resolution.Resolution4320p
+        WDODocumentVerifyConfiguration.CameraResolution.RESOLUTION_720P -> Resolution.Resolution720p
+        WDODocumentVerifyConfiguration.CameraResolution.RESOLUTION_1080P -> Resolution.Resolution1080p
+        WDODocumentVerifyConfiguration.CameraResolution.RESOLUTION_2160P -> Resolution.Resolution2160p
+        WDODocumentVerifyConfiguration.CameraResolution.RESOLUTION_4320P -> Resolution.Resolution4320p
     }
     val mappedAspectRatio = desiredAspectRatio?.let {
         when (it) {
-            WDODocumentScanningConfiguration.CameraAspectRatio.RATIO_16_9 -> DesiredAspectRatio.RATIO_16_9
-            WDODocumentScanningConfiguration.CameraAspectRatio.RATIO_4_3 -> DesiredAspectRatio.RATIO_4_3
+            WDODocumentVerifyConfiguration.CameraAspectRatio.RATIO_16_9 -> DesiredAspectRatio.RATIO_16_9
+            WDODocumentVerifyConfiguration.CameraAspectRatio.RATIO_4_3 -> DesiredAspectRatio.RATIO_4_3
         }
     } ?: defaultCamera.desiredAspectRatio
     return defaultCamera.copy(
@@ -179,25 +179,25 @@ internal fun WDODocumentScanningConfiguration.CameraSettings.toVerifyCameraSetti
     )
 }
 
-private fun WDODocumentScanningConfiguration.MatchLevel.toVerifyMatchLevel(): MatchLevel = when (this) {
-    WDODocumentScanningConfiguration.MatchLevel.DISABLED -> MatchLevel.Disabled
-    WDODocumentScanningConfiguration.MatchLevel.LEVEL_1 -> MatchLevel.Level1
-    WDODocumentScanningConfiguration.MatchLevel.LEVEL_2 -> MatchLevel.Level2
-    WDODocumentScanningConfiguration.MatchLevel.LEVEL_3 -> MatchLevel.Level3
-    WDODocumentScanningConfiguration.MatchLevel.LEVEL_4 -> MatchLevel.Level4
-    WDODocumentScanningConfiguration.MatchLevel.LEVEL_5 -> MatchLevel.Level5
-    WDODocumentScanningConfiguration.MatchLevel.LEVEL_6 -> MatchLevel.Level6
-    WDODocumentScanningConfiguration.MatchLevel.LEVEL_7 -> MatchLevel.Level7
-    WDODocumentScanningConfiguration.MatchLevel.LEVEL_8 -> MatchLevel.Level8
-    WDODocumentScanningConfiguration.MatchLevel.LEVEL_9 -> MatchLevel.Level9
-    WDODocumentScanningConfiguration.MatchLevel.LEVEL_10 -> MatchLevel.Level10
+private fun WDODocumentVerifyConfiguration.MatchLevel.toVerifyMatchLevel(): MatchLevel = when (this) {
+    WDODocumentVerifyConfiguration.MatchLevel.DISABLED -> MatchLevel.Disabled
+    WDODocumentVerifyConfiguration.MatchLevel.LEVEL_1 -> MatchLevel.Level1
+    WDODocumentVerifyConfiguration.MatchLevel.LEVEL_2 -> MatchLevel.Level2
+    WDODocumentVerifyConfiguration.MatchLevel.LEVEL_3 -> MatchLevel.Level3
+    WDODocumentVerifyConfiguration.MatchLevel.LEVEL_4 -> MatchLevel.Level4
+    WDODocumentVerifyConfiguration.MatchLevel.LEVEL_5 -> MatchLevel.Level5
+    WDODocumentVerifyConfiguration.MatchLevel.LEVEL_6 -> MatchLevel.Level6
+    WDODocumentVerifyConfiguration.MatchLevel.LEVEL_7 -> MatchLevel.Level7
+    WDODocumentVerifyConfiguration.MatchLevel.LEVEL_8 -> MatchLevel.Level8
+    WDODocumentVerifyConfiguration.MatchLevel.LEVEL_9 -> MatchLevel.Level9
+    WDODocumentVerifyConfiguration.MatchLevel.LEVEL_10 -> MatchLevel.Level10
 }
 
-private fun WDODocumentScanningConfiguration.ImageQualityInterpretation.toVerifyImageQualityInterpretation(): ImageQualityInterpretation =
+private fun WDODocumentVerifyConfiguration.ImageQualityInterpretation.toVerifyImageQualityInterpretation(): ImageQualityInterpretation =
     when (this) {
-        WDODocumentScanningConfiguration.ImageQualityInterpretation.IGNORE -> ImageQualityInterpretation.Ignore
-        WDODocumentScanningConfiguration.ImageQualityInterpretation.CONSERVATIVE -> ImageQualityInterpretation.Conservative
-        WDODocumentScanningConfiguration.ImageQualityInterpretation.HIGH_ASSURANCE -> ImageQualityInterpretation.HighAssurance
-        WDODocumentScanningConfiguration.ImageQualityInterpretation.HIGH_CONVERSION -> ImageQualityInterpretation.HighConversion
-        WDODocumentScanningConfiguration.ImageQualityInterpretation.VERY_HIGH_CONVERSION -> ImageQualityInterpretation.VeryHighConversion
+        WDODocumentVerifyConfiguration.ImageQualityInterpretation.IGNORE -> ImageQualityInterpretation.Ignore
+        WDODocumentVerifyConfiguration.ImageQualityInterpretation.CONSERVATIVE -> ImageQualityInterpretation.Conservative
+        WDODocumentVerifyConfiguration.ImageQualityInterpretation.HIGH_ASSURANCE -> ImageQualityInterpretation.HighAssurance
+        WDODocumentVerifyConfiguration.ImageQualityInterpretation.HIGH_CONVERSION -> ImageQualityInterpretation.HighConversion
+        WDODocumentVerifyConfiguration.ImageQualityInterpretation.VERY_HIGH_CONVERSION -> ImageQualityInterpretation.VeryHighConversion
     }

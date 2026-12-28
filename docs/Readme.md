@@ -34,7 +34,7 @@ Given the unique characteristics of each customer system, the utilization of thi
 
 ## Document OCR and face verification
 
-Use [SDK-managed document scanning](Document-Scanning.md) for document capture and OCR, and the [SDK-managed presence check](Presence-Check.md) for liveness verification.
+Use [SDK-managed document scanning](Document-Scanning.md) (BlinkID) or [SDK-managed document scanning (BlinkID Verify)](Document-Scanning-Verify.md), and the [SDK-managed presence check](Presence-Check.md) for liveness verification.
 
 ## Open Source Code
 
@@ -47,6 +47,7 @@ The code of the library is open source and you can freely browse it in our GitHu
 - [Device Activation (With Weak Credentials)](Device-Activation.md)
 - [Verifying the User](Verifying-User.md)
 - [Document Scanning](Document-Scanning.md)
+- [Document Scanning (BlinkID Verify)](Document-Scanning-Verify.md)
 - [Presence Check](Presence-Check.md)
 - [Language Configuration](Language-Configuration.md)
 - [Logging](Logging.md)

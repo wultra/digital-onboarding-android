@@ -25,13 +25,21 @@ Add the managed modules for the steps your backend uses. The choice is independe
 
 ## Document scanning
 
-SDK-managed document scanning requires **Android 9** (API level 28) or newer. Add the module from Maven Central at the same version as the core SDK:
+SDK-managed document scanning requires **Android 9** (API level 28) or newer. Two optional modules are available from Maven Central at the same version as the core SDK, depending on your backend configuration:
+
+- **Microblink BlinkID** (on-device OCR and document/country classification):
 
 ```kotlin
 implementation("com.wultra.android.digitalonboarding:wultra-digital-onboarding-document-scanning:VERSION_DEFINITION")
 ```
 
-You don't need a separate BlinkID Verify dependency. See [Document Scanning](Document-Scanning.md) for backend prerequisites and usage. If you use [app-managed document scanning](App-Managed-Document-Scanning.md), you don't need the module. Check your provider's Android requirements.
+- **Microblink BlinkID Verify** (image capture for server-side verification):
+
+```kotlin
+implementation("com.wultra.android.digitalonboarding:wultra-digital-onboarding-document-scanning-verify:VERSION_DEFINITION")
+```
+
+You don't need a separate BlinkID or BlinkID Verify dependency. See [Document Scanning](Document-Scanning.md) or [Document Scanning (BlinkID Verify)](Document-Scanning-Verify.md) for backend prerequisites and usage. If you use [app-managed document scanning](App-Managed-Document-Scanning.md), you don't need either module. Check your provider's Android requirements.
 
 ## Presence check
 
