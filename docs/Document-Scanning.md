@@ -1,6 +1,8 @@
-# Document Scanning
+# Document Scanning (BlinkID)
 
 The document scanning module initializes the scanner with the backend, opens the camera, and uploads the captured sides of the next pending document. Your app presents document selection, decides when to start capture, and continues the server-driven verification flow. Choose the [built-in screen](#use-the-built-in-capture-screen), [supply a capture screen](#supply-a-capture-screen), or use [native scanner settings](#use-native-scanner-settings). All three are SDK-managed: WDO owns licensing, capture, validation, the optional OCR review step, and upload. If your app owns capture and submission instead, see [App-managed document scanning](App-Managed-Document-Scanning.md).
+
+For capture-only scanning with server-side document verification via Microblink BlinkID Verify, use the [BlinkID Verify document scanning module](Document-Scanning-Verify.md) instead. See [Choosing between BlinkID and BlinkID Verify](SDK-Integration.md#choosing-between-blinkid-and-blinkid-verify) for a side-by-side comparison.
 
 ## Set up the module
 

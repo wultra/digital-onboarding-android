@@ -194,11 +194,16 @@ private fun normalizeVerifyEncodedImage(
 }
 
 private fun rotateVerifyJpegBytes(jpegBytes: ByteArray, degrees: Int): ByteArray {
+    if (degrees % 360 == 0) return jpegBytes
     val source = BitmapFactory.decodeByteArray(jpegBytes, 0, jpegBytes.size) ?: return ByteArray(0)
     val rotated = try {
         val matrix = Matrix().apply { postRotate(degrees.toFloat()) }
         Bitmap.createBitmap(source, 0, 0, source.width, source.height, matrix, true)
-    } finally {
+    } catch (e: Throwable) {
+        source.recycle()
+        throw e
+    }
+    if (rotated !== source) {
         source.recycle()
     }
     return try {

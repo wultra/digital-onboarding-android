@@ -39,7 +39,21 @@ implementation("com.wultra.android.digitalonboarding:wultra-digital-onboarding-d
 implementation("com.wultra.android.digitalonboarding:wultra-digital-onboarding-document-scanning-verify:VERSION_DEFINITION")
 ```
 
-You don't need a separate BlinkID or BlinkID Verify dependency. See [Document Scanning](Document-Scanning.md) or [Document Scanning (BlinkID Verify)](Document-Scanning-Verify.md) for backend prerequisites and usage. If you use [app-managed document scanning](App-Managed-Document-Scanning.md), you don't need either module. Check your provider's Android requirements.
+You don't need a separate BlinkID or BlinkID Verify dependency. See [Document Scanning (BlinkID)](Document-Scanning.md) or [Document Scanning (BlinkID Verify)](Document-Scanning-Verify.md) for backend prerequisites and usage. If you use [app-managed document scanning](App-Managed-Document-Scanning.md), you don't need either module. Check your provider's Android requirements.
+
+### Choosing between BlinkID and BlinkID Verify
+
+- **Backend and license configuration (primary driver):** Your Enrollment Onboarding Server configuration and Microblink license determine which module to use. A BlinkID license cannot initialize BlinkID Verify and vice versa — choosing the wrong module fails at SDK initialization.
+- **Mutual exclusivity:** Do not add both document scanning modules to the same build variant.
+- **Compose & SDK requirements:** `wultra-digital-onboarding-document-scanning-verify` pulls Jetpack Compose UI `1.11.2` and `androidx.activity:activity-compose:1.13.0` as runtime dependencies (required by BlinkID Verify `4000.0.1`). If your app uses an older Compose BOM or `compileSdk < 36`, align your Compose and `compileSdk` versions to avoid transitive dependency conflicts.
+
+| Capability | BlinkID (`wultra-digital-onboarding-document-scanning`) | BlinkID Verify (`wultra-digital-onboarding-document-scanning-verify`) |
+|---|---|---|
+| Entry point | `scanDocument()` | `scanDocumentVerify()` |
+| On-device OCR & `onDocumentScanned` review | Yes | No |
+| Client-side document type & issuing country checks | Yes | No (performed server-side) |
+| Required side-count validation (`sideCount`) | Yes | Yes |
+| Server-side document verification / fraud checks | Depending on backend | Yes (primary flow) |
 
 ## Presence check
 

@@ -4,7 +4,7 @@
 - [Process Configuration](Process-Configuration.md)
 - [Device Activation (With UserID Only)](Device-Activation.md)
 - [Verifying the User](Verifying-User.md)
-- [Document Scanning](Document-Scanning.md)
+- [Document Scanning (BlinkID)](Document-Scanning.md)
 - [Document Scanning (BlinkID Verify)](Document-Scanning-Verify.md)
 - [Presence Check](Presence-Check.md)
 - [Language Configuration](Language-Configuration.md)

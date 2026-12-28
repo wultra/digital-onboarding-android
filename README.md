@@ -46,7 +46,7 @@ Given the unique characteristics of each customer system, the utilization of thi
 
 ## Document OCR and face verification
 
-Use [SDK-managed document scanning](docs/Document-Scanning.md) for document capture and OCR, and the [SDK-managed presence check](docs/Presence-Check.md) for liveness verification.
+Use [SDK-managed document scanning (BlinkID)](docs/Document-Scanning.md) for document capture with on-device OCR, [SDK-managed document scanning (BlinkID Verify)](docs/Document-Scanning-Verify.md) for BlinkID Verify backends, and the [SDK-managed presence check](docs/Presence-Check.md) for liveness verification.
 
 Our dedicated technical and sales representatives are available to guide you in selecting the optimal solution that aligns perfectly with your needs.
 

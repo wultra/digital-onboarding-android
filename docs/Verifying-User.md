@@ -281,10 +281,11 @@ verification.documentsSetSelectedTypes(list) { result ->
 
 When the server returns `SCAN_DOCUMENT`, follow the route that matches your integration:
 
-- **[SDK-managed document scanning](Document-Scanning.md) (recommended):** Call `scanDocument()`. The SDK initializes the scanner, captures the next pending document, and uploads its images.
+- **[SDK-managed document scanning (BlinkID)](Document-Scanning.md) (recommended for on-device OCR):** Call `scanDocument()`. The SDK initializes BlinkID, captures and validates the next pending document, optionally lets the user review OCR data, and uploads its images.
+- **[SDK-managed document scanning (BlinkID Verify)](Document-Scanning-Verify.md) (recommended for BlinkID Verify backends):** Call `scanDocumentVerify()`. The SDK initializes BlinkID Verify, captures the required sides of the next pending document, and uploads them for server-side verification.
 - **[App-managed document scanning](App-Managed-Document-Scanning.md):** Your app initializes its scanner if needed, captures and validates the document, and uploads its images.
 
-In both cases, follow the returned verification state before starting another capture.
+See [Choosing between BlinkID and BlinkID Verify](SDK-Integration.md#choosing-between-blinkid-and-blinkid-verify) if you are unsure which managed module matches your backend. In all cases, follow the returned verification state before starting another capture.
 
 ## Presence check
 

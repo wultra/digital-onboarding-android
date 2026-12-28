@@ -2,11 +2,12 @@
 
 The BlinkID Verify document scanning module initializes Microblink BlinkID Verify with the backend, opens the camera, and uploads the captured sides of the next pending document. Your app presents document selection, decides when to start capture, and continues the server-driven verification flow. It does not initialize the scanner or upload the images itself.
 
-For on-device OCR extraction and client-side document/country classification, use the [BlinkID document scanning module](Document-Scanning.md) instead.
+For on-device OCR extraction and client-side document/country classification, use the [BlinkID document scanning module](Document-Scanning.md) instead. See [Choosing between BlinkID and BlinkID Verify](SDK-Integration.md#choosing-between-blinkid-and-blinkid-verify) for a side-by-side comparison.
 
 ## Set up the module
 
 - Follow [SDK Integration](SDK-Integration.md#document-scanning) to add the `wultra-digital-onboarding-document-scanning-verify` module. It requires Android 9 (API level 28) or newer.
+- The module declares Jetpack Compose UI `1.11.2` and `androidx.activity:activity-compose:1.13.0` as runtime dependencies (required by BlinkID Verify `4000.0.1`). If your host app uses an older Compose BOM or `compileSdk < 36`, align your Compose and `compileSdk` versions accordingly to avoid transitive dependency conflicts.
 - Configure your onboarding backend for Microblink BlinkID Verify so it returns a BlinkID Verify license for the active verification process. The module retrieves the license, initializes BlinkID Verify, and hosts the camera screen. Do not put a license key in your app or initialize BlinkID Verify separately.
 - Pass the app's current `ComponentActivity` to `scanDocumentVerify()`. The module opens its own scanner screen; your app does not need to register a scanning activity or declare a separate BlinkID Verify dependency.
 - The scanner requests camera permission when needed. Its dependency contributes the `CAMERA` permission to the merged manifest; the host does not need to request it before calling `scanDocumentVerify()`.
@@ -87,10 +88,14 @@ Pass `progressCallback` if your UI needs updates. It receives `WDODocumentVerify
 - `VENDOR_ERROR` or `MISSING_CAPTURED_IMAGES`: Show a capture error before offering another attempt.
 - `DOCUMENT_UPLOAD_FAILED`: Refresh `status()` before retrying. An error does not guarantee that the backend did not receive the upload. The module does not retain images for a replay; if the same document is still pending, offer a new capture.
 
-`WDODocumentVerifyException.reason` is the value to handle in your UI. `originalError` may provide additional diagnostic context when available.
+`WDODocumentVerifyException.reason` is the value to handle in your UI. `originalError` may provide diagnostic context; provider initialization (`SDK_INITIALIZATION_FAILED`) and capture (`VENDOR_ERROR`) errors do not expose raw BlinkID Verify exceptions.
 
 Cancelling the caller's coroutine propagates cancellation rather than returning `USER_CANCELLED`. If submission was already dispatched, refresh `status()` on resume rather than assuming it was cancelled.
 
 ## Continue verification
 
 Do not upload the images separately. Use `result.state` as the next state in the [server-driven flow](Verifying-User.md#server-driven-flow). If it is `PROCESSING`, show the processing UI and poll `status()` as described in [Processing](Verifying-User.md#processing). Scan another document only when the server returns `SCAN_DOCUMENT` and there is a pending document.
+
+## Read next
+
+- [Presence Check](Presence-Check.md)
