@@ -74,12 +74,13 @@ internal class DocumentScanningFlow<R>(
             val snapshot = backend.snapshot() ?: fail(WDODocumentScanningException.Reason.INVALID_STATE)
             val document = snapshot.document ?: fail(WDODocumentScanningException.Reason.MISSING_DOCUMENT_TO_SCAN)
             val expectedType = normalizeDocumentType(document.type)
-            val configuredCountries = documents?.groups?.asSequence()
+            val matchingDocuments = documents?.groups?.asSequence()
                 ?.flatMap { it.items.asSequence() }
                 ?.filter { normalizeDocumentType(it.type) == expectedType }
-                ?.map { it.country }
                 ?.toList()
                 .orEmpty()
+            val configuredCountries = matchingDocuments.map { it.country }
+            val requiresBackSide = matchingDocuments.isNotEmpty() && matchingDocuments.all { it.sideCount >= 2 }
 
             fun checkSelection() {
                 if (backend.snapshot() !== snapshot) {
@@ -152,7 +153,12 @@ internal class DocumentScanningFlow<R>(
             ) {
                 fail(WDODocumentScanningException.Reason.COUNTRY_MISMATCH)
             }
-            if (capture.sides.isEmpty() || capture.sides.any { it.jpeg.isEmpty() }) {
+            val capturedSides = capture.sides.map { it.side }.toSet()
+            if (capture.sides.isEmpty() ||
+                capture.sides.any { it.jpeg.isEmpty() } ||
+                DocumentSide.FRONT !in capturedSides ||
+                (requiresBackSide && DocumentSide.BACK !in capturedSides)
+            ) {
                 fail(WDODocumentScanningException.Reason.MISSING_CAPTURED_IMAGES)
             }
             if (onDocumentScanned?.invoke(capture.result) == WDODocumentScanDecision.CANCEL) cancel()

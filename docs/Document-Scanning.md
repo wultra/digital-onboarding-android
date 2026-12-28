@@ -26,7 +26,7 @@ The default settings are enough to run a scan. Customize the module through Wult
 | `UiSettings` | Help and onboarding UI, colors (`UiColors`), and localized instructions and labels (`ScanningStrings` and `AccessibilityStrings`). |
 | `CameraSettings` | Camera lens, desired resolution, and aspect ratio. |
 
-By default, the module uses live video, automatic side capture, and the back camera. Captured input images are required for upload, so `DocumentCaptureSettings` rejects `returnInputImages = false`. If you override `ScanningSettings.maxAllowedMismatchesPerField`, use a non-negative value.
+By default, the module uses live video, automatic side capture, and the back camera. Captured input images are always enabled internally for upload. If you override `ScanningSettings.maxAllowedMismatchesPerField`, use a non-negative value.
 
 When replacing an App-managed BlinkID 7 integration, configure blur and glare sensitivity in `DocumentCaptureSettings`. BlinkID UX `8002.0.0` does not expose the old `recognitionModeFilter` in its scanning settings; barcode extraction settings are not a replacement for that filter. The module still validates the recognized document type and configured issuing country before review or upload.
 
@@ -107,3 +107,7 @@ Cancelling the caller's coroutine propagates cancellation rather than returning 
 ## Continue verification
 
 Do not upload the images separately. Use `result.state` as the next state in the [server-driven flow](Verifying-User.md#server-driven-flow). If it is `PROCESSING`, show the processing UI and poll `status()` as described in [Processing](Verifying-User.md#processing). Scan another document only when the server returns `SCAN_DOCUMENT` and there is a pending document.
+
+## Read next
+
+- [Presence Check](Presence-Check.md)
