@@ -93,6 +93,18 @@ class PresenceCheckFlowTest {
     }
 
     @Test
+    fun nullServerStreamingUrlFallsBackToConfigurationAndDefault() = runTest {
+        @Suppress("UNCHECKED_CAST")
+        val attributes = hashMapOf<String, Any?>("iProovVerificationToken" to "token", "url" to null) as Map<String, Any>
+        presenceCheckProcess.initResult = WDOResult.success(attributes)
+        flow.run(WDOPresenceCheckConfiguration(url = "wss://app.example/ws"), events::add)
+        assertEquals("wss://app.example/ws", streamingUrl)
+
+        flow.run(WDOPresenceCheckConfiguration(), events::add)
+        assertEquals("wss://eu3.rp.secure.iproov.me/ws", streamingUrl)
+    }
+
+    @Test
     fun invalidServerStreamingUrlDoesNotFallBackToConfiguration() = runTest {
         val configuration = WDOPresenceCheckConfiguration(url = "wss://app.example/ws")
         for (url in listOf("", "https://server.example/ws", "wss:///path", 42)) {

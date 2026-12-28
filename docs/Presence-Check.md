@@ -76,3 +76,7 @@ Cancelling the caller's coroutine is different from the user closing the capture
 ## Continue verification
 
 Do not submit confirmation yourself. After the SDK submits confirmation, use `result.state` as the next state in the [server-driven flow](Verifying-User.md#server-driven-flow). For `PROCESSING` with `ProcessingItem.VERIFYING_PRESENCE`, show the processing UI and call `status()` again as described in [Processing](Verifying-User.md#processing). A successful capture and confirmation are not the final backend verdict. For example, show the OTP screen only if the backend returns `OTP`.
+
+## Read next
+
+- [Language Configuration](Language-Configuration.md)

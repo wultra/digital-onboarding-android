@@ -100,8 +100,9 @@ internal class PresenceCheckFlow(
             )
             val token = (attributes["iProovVerificationToken"] as? String)
                 ?.takeIf { it.isNotBlank() } ?: fail(WDOPresenceCheckException.Reason.MISSING_VERIFICATION_TOKEN)
-            val url = if (attributes.containsKey("url")) {
-                attributes["url"] as? String ?: fail(WDOPresenceCheckException.Reason.INVALID_STREAMING_URL)
+            val serverUrl = attributes["url"]
+            val url = if (serverUrl != null) {
+                serverUrl as? String ?: fail(WDOPresenceCheckException.Reason.INVALID_STREAMING_URL)
             } else {
                 configuration.url ?: DEFAULT_STREAMING_URL
             }
