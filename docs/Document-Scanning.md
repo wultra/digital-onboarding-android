@@ -14,7 +14,7 @@ The document scanning module initializes the scanner with the backend, opens the
 
 Load the [process configuration](Process-Configuration.md) for the current process type. Use it to [present document selection](Verifying-User.md#set-document-types-to-scan), and pass `ConfigurationResponseData.documents` to `WDODocumentScanningConfiguration`.
 
-The module checks the recognized document type against the selected type. For issuing country, it accepts any matching entry for the selected type across the configured groups. It compares ISO 3166-1 alpha-3 codes without regard to case. If the scanner cannot determine the country, no entry matches the type, or a matching entry has no country restriction, it skips the country check. These checks happen before the OCR callback and upload.
+The module compares the recognized document type when the selected type is `ID_CARD`, `PASSPORT`, or `DRIVING_LICENSE` (also spelled `DRIVING_LICENCE`). Custom backend types skip this comparison and retain their original type on upload. Country and required-side checks still apply to custom types. For issuing country, the module accepts any matching entry for the selected type across the configured groups. It compares ISO 3166-1 alpha-3 codes without regard to case. If the scanner cannot determine the country, no entry matches the type, or a matching entry has no country restriction, it skips the country check. These checks happen before the OCR callback and upload.
 
 The default settings are enough to run a scan. Customize the module through Wultra models nested under `WDODocumentScanningConfiguration` without using provider types.
 
@@ -28,7 +28,7 @@ The default settings are enough to run a scan. Customize the module through Wult
 
 By default, the module uses live video, automatic side capture, and the back camera. Captured input images are always enabled internally for upload. If you override `ScanningSettings.maxAllowedMismatchesPerField`, use a non-negative value.
 
-When replacing an app-managed BlinkID 7 integration, configure blur and glare sensitivity in `DocumentCaptureSettings`. `blurSensitivityLevel` controls capture-quality detection, and `rejectBlurredImages` controls rejection. Neither changes what the live preview displays. BlinkID UX `8002.0.0` does not expose the old `recognitionModeFilter` in its scanning settings. Barcode extraction settings are not a replacement for that filter. Before review or upload, the module checks the recognized document type and issuing country against the configuration and verifies that the capture contains the sides required for that country.
+When replacing an app-managed BlinkID 7 integration, configure blur and glare sensitivity in `DocumentCaptureSettings`. `blurSensitivityLevel` controls capture-quality detection, and `rejectBlurredImages` controls rejection. Neither changes what the live preview displays. BlinkID UX `8002.0.0` does not expose the old `recognitionModeFilter` in its scanning settings. Barcode extraction settings are not a replacement for that filter. Before review or upload, the module applies the type, issuing-country, and required-side checks described above.
 
 For example, to show the scanner's onboarding dialog and request 1080p capture, pass this configuration to `scanDocument()` instead of the basic configuration shown below:
 

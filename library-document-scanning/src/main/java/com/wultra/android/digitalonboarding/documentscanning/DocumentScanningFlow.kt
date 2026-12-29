@@ -146,7 +146,8 @@ internal class DocumentScanningFlow<R>(
 
             currentCoroutineContext().ensureActive()
             checkSelection()
-            if (capture.recognizedType != null &&
+            if (expectedType in comparableDocumentTypes &&
+                capture.recognizedType != null &&
                 normalizeDocumentType(capture.recognizedType) != expectedType
             ) {
                 fail(WDODocumentScanningException.Reason.DOCUMENT_MISMATCH)
@@ -200,6 +201,8 @@ internal class DocumentScanningFlow<R>(
         }
     }
 }
+
+private val comparableDocumentTypes = setOf("ID_CARD", "PASSPORT", "DRIVING_LICENSE")
 
 internal fun normalizeDocumentType(type: String): String = when (type) {
     "DRIVING_LICENCE" -> "DRIVING_LICENSE"

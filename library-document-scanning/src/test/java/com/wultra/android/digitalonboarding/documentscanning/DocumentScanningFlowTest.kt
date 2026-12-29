@@ -276,6 +276,30 @@ class DocumentScanningFlowTest {
     }
 
     @Test
+    fun `custom document type retains configured country and sides without a type comparison`() = runTest {
+        val type = "CUSTOM_PASSPORT"
+        val backend = Backend().apply { snapshot = DocumentScanSelection("process", ScannedDocument(type)) }
+        val requirements = ConfigurationDocuments(1, listOf(ConfigurationDocumentGroup(1, listOf(ConfigurationDocument(type, 2, "CZE")))))
+        val session = Session()
+        val capture = checkNotNull(session.captured)
+        val flow = DocumentScanningFlow(backend, requirements) { _, _ -> session }
+
+        session.captured = capture.copy(recognizedCountry = "SVK")
+        expectFailure(WDODocumentScanningException.Reason.COUNTRY_MISMATCH) { flow.run(null, null) }
+
+        session.captured = capture.copy(recognizedCountry = "CZE")
+        expectFailure(WDODocumentScanningException.Reason.MISSING_CAPTURED_IMAGES) { flow.run(null, null) }
+        assertEquals(0, backend.submissions)
+
+        session.captured = capture.copy(
+            recognizedCountry = "CZE",
+            sides = capture.sides + CapturedSide(DocumentSide.BACK, byteArrayOf(2))
+        )
+        flow.run(null, null)
+        assertEquals(listOf(type, type), backend.submitted?.map { it.type })
+    }
+
+    @Test
     fun `wrong issuing country is rejected before OCR review or upload`() = runTest {
         val backend = Backend()
         val session = Session()

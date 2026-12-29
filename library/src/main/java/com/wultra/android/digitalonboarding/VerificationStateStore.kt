@@ -261,7 +261,7 @@ internal class VerificationStateStore(
 
     fun completePresenceCheck(attempt: VerificationService.PresenceCheckAttempt): Boolean {
         if (snapshot.presenceCheckAttempt !== attempt) return false
-        clearPresenceEligibility()
+        clearIntegrationEligibility()
         return true
     }
 
