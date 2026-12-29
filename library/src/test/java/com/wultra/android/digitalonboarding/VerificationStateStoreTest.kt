@@ -472,6 +472,30 @@ class VerificationStateStoreTest {
     }
 
     @Test
+    fun latePresenceCompletionCannotConsumeAnAttemptDuringOrAfterRestart() {
+        fun applyPresenceStatus(status: IdentityVerificationStatus) {
+            val poll = checkNotNull(store.joinPoll { })
+            store.applyStatus(poll, response("process", VerificationPhase.PRESENCE_CHECK, status))
+            store.takeCallbacks(poll)
+        }
+
+        applyPresenceStatus(IdentityVerificationStatus.NOT_INITIALIZED)
+        val originalAttempt = checkNotNull(store.snapshot.presenceCheckAttempt)
+        applyPresenceStatus(IdentityVerificationStatus.IN_PROGRESS)
+        store.beginRestart("process")
+        assertFalse(store.completePresenceCheck(originalAttempt))
+
+        store.endRestart("process")
+        applyPresenceStatus(IdentityVerificationStatus.IN_PROGRESS)
+        val replacementAttempt = checkNotNull(store.snapshot.presenceCheckAttempt)
+        assertEquals(originalAttempt.processId, replacementAttempt.processId)
+        assertFalse(store.completePresenceCheck(originalAttempt))
+        assertSame(replacementAttempt, store.snapshot.presenceCheckAttempt)
+        assertTrue(store.completePresenceCheck(replacementAttempt))
+        assertNull(store.snapshot.presenceCheckAttempt)
+    }
+
+    @Test
     fun pollsCannotRestorePresenceAttemptWhileRestartIsPending() {
         val presence = response("process", VerificationPhase.PRESENCE_CHECK)
         fun applyPresenceStatus() {

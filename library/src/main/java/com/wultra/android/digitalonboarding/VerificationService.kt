@@ -555,25 +555,38 @@ class VerificationService(
     fun presenceCheckSubmitForAttempt(attempt: PresenceCheckAttempt, callback: (VerificationResult) -> Unit) {
         val expected = stateStore.snapshot
         if (!guardPresenceCheckAttempt(expected, attempt, callback)) return
-        submitPresenceCheck(expected, attempt.processId, callback)
+        submitPresenceCheck(expected, attempt.processId, callback, attempt)
     }
 
-    private fun submitPresenceCheck(expected: VerificationStateStore.Snapshot, processId: String, callback: (VerificationResult) -> Unit) {
+    private fun submitPresenceCheck(
+        expected: VerificationStateStore.Snapshot,
+        processId: String,
+        callback: (VerificationResult) -> Unit,
+        attempt: PresenceCheckAttempt? = null,
+    ) {
         api.presenceCheckSubmit(
             processId,
             object : IApiCallResponseListener<StatusResponse> {
                 override fun onSuccess(result: StatusResponse) {
                     WDOLogger.i("presenceCheckSubmit success")
-                    completeTransition(
-                        expected,
-                        VerificationStateProcessingData(ProcessingItem.VERIFYING_PRESENCE),
-                        callback
-                    )
+                    val state = VerificationStateProcessingData(ProcessingItem.VERIFYING_PRESENCE)
+                    if (attempt == null) {
+                        completeTransition(expected, state, callback)
+                    } else {
+                        stateEvents.post {
+                            if (!stateStore.completePresenceCheck(attempt)) {
+                                rejectStalePresenceCheck(callback)
+                                return@post
+                            }
+                            stateStore.refreshPoll()?.let(::fetchStatus)
+                            markCompleted(state, callback)
+                        }
+                    }
                 }
 
                 override fun onFailure(error: ApiError) {
                     WDOLogger.e("presenceCheckSubmit failed : ${error.e}")
-                    markCompleted(error, callback, expected)
+                    markCompleted(error, callback, expected, attempt)
                 }
             }
         )
@@ -581,9 +594,13 @@ class VerificationService(
 
     private fun <T> guardPresenceCheckAttempt(expected: VerificationStateStore.Snapshot, attempt: PresenceCheckAttempt, callback: (WDOResult<T, Fail>) -> Unit): Boolean {
         if (expected.presenceCheckAttempt === attempt) return true
+        rejectStalePresenceCheck(callback)
+        return false
+    }
+
+    private fun <T> rejectStalePresenceCheck(callback: (WDOResult<T, Fail>) -> Unit) {
         WDOLogger.w("Ignoring a presence check from an attempt that is no longer current.")
         callback(WDOResult.failure(Fail(ApiError(ActivationMissingStatusException))))
-        return false
     }
 
     /**
@@ -1133,8 +1150,17 @@ class VerificationService(
         }
     }
 
-    private fun <T>markCompleted(error: ApiError, callback: (WDOResult<T, Fail>) -> Unit, expected: VerificationStateStore.Snapshot) {
+    private fun <T>markCompleted(
+        error: ApiError,
+        callback: (WDOResult<T, Fail>) -> Unit,
+        expected: VerificationStateStore.Snapshot,
+        presenceCheckAttempt: PresenceCheckAttempt? = null,
+    ) {
         stateEvents.post {
+            val current = stateStore.snapshot
+            if (presenceCheckAttempt != null && !guardPresenceCheckAttempt(current, presenceCheckAttempt, callback)) {
+                return@post
+            }
             if (!stateStore.isCurrent(expected)) {
                 WDOLogger.d("Ignoring state changes from an error for a previous verification process.")
                 callback(WDOResult.failure(Fail(ApiError(ActivationMissingStatusException))))
@@ -1142,7 +1168,9 @@ class VerificationService(
             }
             resolveFailure(error) { failure, inactiveActivation ->
                 stateEvents.post {
-                    deliverFailure(expected, failure, callback, inactiveActivation)
+                    if (presenceCheckAttempt == null || guardPresenceCheckAttempt(stateStore.snapshot, presenceCheckAttempt, callback)) {
+                        deliverFailure(expected, failure, callback, inactiveActivation)
+                    }
                 }
             }
         }

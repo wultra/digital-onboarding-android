@@ -226,6 +226,12 @@ internal class VerificationStateStore(
         if (snapshot.presenceCheckAttempt != null) snapshot = snapshot.copy(presenceCheckAttempt = null)
     }
 
+    fun completePresenceCheck(attempt: VerificationService.PresenceCheckAttempt): Boolean {
+        if (snapshot.presenceCheckAttempt !== attempt) return false
+        clearPresenceEligibility()
+        return true
+    }
+
     fun retireProcess(expected: Snapshot): Boolean {
         val expectedProcessId = expected.process?.id ?: return false
         val current = snapshot
