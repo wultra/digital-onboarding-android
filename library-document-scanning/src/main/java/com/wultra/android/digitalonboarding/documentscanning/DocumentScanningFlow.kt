@@ -79,9 +79,6 @@ internal class DocumentScanningFlow<R>(
                 ?.filter { normalizeDocumentType(it.type) == expectedType }
                 ?.toList()
                 .orEmpty()
-            val configuredCountries = matchingDocuments.map { it.country }
-            val requiresBackSide = matchingDocuments.isNotEmpty() && matchingDocuments.all { it.sideCount >= 2 }
-
             fun checkSelection() {
                 if (backend.snapshot() !== snapshot) {
                     fail(WDODocumentScanningException.Reason.INVALID_STATE)
@@ -148,10 +145,16 @@ internal class DocumentScanningFlow<R>(
                 fail(WDODocumentScanningException.Reason.DOCUMENT_MISMATCH)
             }
             val recognizedCountry = capture.recognizedCountry
-            if (!recognizedCountry.isNullOrEmpty() && configuredCountries.isNotEmpty() &&
-                configuredCountries.none { it.isNullOrEmpty() || it.equals(recognizedCountry, ignoreCase = true) }
-            ) {
-                fail(WDODocumentScanningException.Reason.COUNTRY_MISMATCH)
+            val requiresBackSide = if (recognizedCountry.isNullOrEmpty()) {
+                matchingDocuments.isNotEmpty() && matchingDocuments.all { it.sideCount >= 2 }
+            } else {
+                val countryRequirements = matchingDocuments.filter {
+                    it.country.isNullOrEmpty() || it.country.equals(recognizedCountry, ignoreCase = true)
+                }
+                if (matchingDocuments.isNotEmpty() && countryRequirements.isEmpty()) {
+                    fail(WDODocumentScanningException.Reason.COUNTRY_MISMATCH)
+                }
+                countryRequirements.any { it.sideCount >= 2 }
             }
             val capturedSides = capture.sides.map { it.side }.toSet()
             if (capture.sides.isEmpty() ||

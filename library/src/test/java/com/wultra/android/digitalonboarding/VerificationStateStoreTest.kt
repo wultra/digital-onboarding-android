@@ -520,6 +520,29 @@ class VerificationStateStoreTest {
     }
 
     @Test
+    fun selectingDocumentTypesOutsideUploadOnlyUpdatesCache() {
+        val states = listOf(
+            null to IdentityVerificationStatus.NOT_INITIALIZED,
+            VerificationPhase.PRESENCE_CHECK to IdentityVerificationStatus.IN_PROGRESS,
+            VerificationPhase.OTP_VERIFICATION to IdentityVerificationStatus.VERIFICATION_PENDING,
+            VerificationPhase.DOCUMENT_UPLOAD to IdentityVerificationStatus.VERIFICATION_PENDING,
+        )
+        for ((phase, status) in states) {
+            val poll = checkNotNull(store.joinPoll { })
+            store.applyStatus(poll, response("process", phase, status))
+            store.takeCallbacks(poll)
+            val presenceAttempt = store.snapshot.presenceCheckAttempt
+            if (phase == VerificationPhase.PRESENCE_CHECK) checkNotNull(presenceAttempt)
+
+            assertTrue(store.selectScan(store.snapshot, VerificationScanProcess(listOf("ID_CARD"))))
+
+            assertEquals("ID_CARD", store.readScan("process")?.nextDocumentToScan()?.type)
+            assertNull(store.snapshot.documentScan)
+            assertSame(presenceAttempt, store.snapshot.presenceCheckAttempt)
+        }
+    }
+
+    @Test
     fun unchangedStatusRefreshKeepsSelectionUntilServerAdvancesToNextDocument() {
         val poll = checkNotNull(store.joinPoll { })
         store.applyStatus(poll, response("process"))

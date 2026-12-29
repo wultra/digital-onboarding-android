@@ -6,8 +6,8 @@ The document scanning module initializes the scanner with the backend, opens the
 
 - Follow [SDK Integration](SDK-Integration.md#document-scanning) to add the document scanning module. It requires Android 9 (API level 28) or newer.
 - Configure your onboarding backend to return a Microblink BlinkID license for the active verification process. The module retrieves the license, initializes the scanner, and hosts the camera screen. Do not put a license key in your app or initialize the scanner separately.
-- Pass the app's current `ComponentActivity` to `scanDocument()`. The module hosts capture in its own activity; your app does not need to register a scanning activity or declare a separate scanner dependency unless it uses native settings.
-- The scanner requests camera permission when needed. Its dependency contributes the `CAMERA` permission to the merged manifest; the host does not need to request it before calling `scanDocument()`.
+- Pass the app's current `ComponentActivity` to `scanDocument()`. The module hosts capture in its own activity. Your app does not need to register a scanning activity or declare a separate scanner dependency unless it uses native settings.
+- The scanner requests camera permission when needed. Its dependency contributes the `CAMERA` permission to the merged manifest, so the host does not need to request it before calling `scanDocument()`.
 - The scanner copies `FLAG_SECURE` from the host window when launched. If your app blocks screenshots and screen recording, set the flag on the host activity before starting capture.
 
 ## Configure document scanning
@@ -16,7 +16,7 @@ Load the [process configuration](Process-Configuration.md) for the current proce
 
 The module checks the recognized document type against the selected type. For issuing country, it accepts any matching entry for the selected type across the configured groups. It compares ISO 3166-1 alpha-3 codes without regard to case. If the scanner cannot determine the country, no entry matches the type, or a matching entry has no country restriction, it skips the country check. These checks happen before the OCR callback and upload.
 
-The default settings are enough to run a scan. Customize the module through Wultra models nested under `WDODocumentScanningConfiguration`; no provider types are needed.
+The default settings are enough to run a scan. Customize the module through Wultra models nested under `WDODocumentScanningConfiguration` without using provider types.
 
 | Model | What it controls |
 |---|---|
@@ -28,7 +28,7 @@ The default settings are enough to run a scan. Customize the module through Wult
 
 By default, the module uses live video, automatic side capture, and the back camera. Captured input images are always enabled internally for upload. If you override `ScanningSettings.maxAllowedMismatchesPerField`, use a non-negative value.
 
-When replacing an app-managed BlinkID 7 integration, configure blur and glare sensitivity in `DocumentCaptureSettings`. `blurSensitivityLevel` controls capture-quality detection; `rejectBlurredImages` controls rejection. Neither changes what the live preview displays. BlinkID UX `8002.0.0` does not expose the old `recognitionModeFilter` in its scanning settings; barcode extraction settings are not a replacement for that filter. The module still validates the recognized document type and configured issuing country before review or upload.
+When replacing an app-managed BlinkID 7 integration, configure blur and glare sensitivity in `DocumentCaptureSettings`. `blurSensitivityLevel` controls capture-quality detection, and `rejectBlurredImages` controls rejection. Neither changes what the live preview displays. BlinkID UX `8002.0.0` does not expose the old `recognitionModeFilter` in its scanning settings. Barcode extraction settings are not a replacement for that filter. Before review or upload, the module checks the recognized document type and issuing country against the configuration and verifies that the capture contains the sides required for that country.
 
 For example, to show the scanner's onboarding dialog and request 1080p capture, pass this configuration to `scanDocument()` instead of the basic configuration shown below:
 
@@ -44,7 +44,7 @@ val configuration = WDODocumentScanningConfiguration(
 
 ### Style the system bars and mask the camera preview
 
-The scanner has its own Android window. Configure `statusBar` and `navigationBar` independently; `lightIcons = true` requests light icons on a dark background. Omit a bar setting to leave its appearance to the scanner theme and Android.
+The scanner has its own Android window. Configure `statusBar` and `navigationBar` independently. Set `lightIcons = true` to request light icons on a dark background. Omit a bar setting to leave its appearance to the scanner theme and Android.
 
 For demos or QA, pass an opaque `cameraPreviewMaskColor` to cover the live preview without hiding scanner controls or changing what the scanner captures and uploads. This masks the preview rather than blurring it. It is not a screenshot or recording restriction and does not redact OCR data. Use the existing `FLAG_SECURE` behavior if your app must also block screenshots and recording.
 
@@ -80,7 +80,7 @@ verificationService.scanDocument(
 )
 ```
 
-Wultra still retrieves and manages the license, owns the scan callbacks, and requires document capture and input image return for upload. A session override that disables either fails the scan. Native redaction can affect the OCR fields or images used by verification; check that your settings meet your backend's requirements.
+Wultra still retrieves and manages the license, owns the scan callbacks, and requires document capture and input image return for upload. A session override that disables either fails the scan. Native redaction can affect the OCR fields or images used by verification. Check that your settings meet your backend's requirements.
 
 ## Use the built-in capture screen
 
@@ -118,7 +118,7 @@ suspend fun runDocumentScan(
 
 ## Supply a capture screen
 
-Pass `captureUi` to `scanDocument()` to supply an Android view layout around the SDK scanner, for example to add your own header or exit button. This hook uses only Android and Wultra types; it does not require Jetpack Compose or a separate scanner dependency in your app. The supplied scanner view still shows the camera preview, capture guidance, and built-in scanner controls. Keep it visible inside your layout; the module still handles capture and upload. System-bar and preview-mask settings also apply to this screen.
+Pass `captureUi` to `scanDocument()` to supply an Android view layout around the SDK scanner, for example to add your own header or exit button. This hook uses only Android and Wultra types and does not require Jetpack Compose or a separate scanner dependency in your app. The supplied scanner view still shows the camera preview, capture guidance, and built-in scanner controls. Keep it visible inside your layout. The module still handles capture and upload. System-bar and preview-mask settings also apply to this screen.
 
 The factory receives the capture activity's context and is called again when that activity is recreated. Return a new, unattached root containing the supplied scanner view. Call `cancel()` to exit without upload. Use your own localized text resources, as in this example:
 
@@ -145,15 +145,15 @@ verificationService.scanDocument(
 
 Omit `onDocumentScanned` to submit automatically. To show an OCR preview, pass a callback that suspends until the user decides. Return `WDODocumentScanDecision.SUBMIT` to upload or `WDODocumentScanDecision.CANCEL` to discard the capture.
 
-The scanner closes its activity in response to capture completion, and the callback only runs after capture validation succeeds. Present review UI from the host; if navigation requires the host to be resumed, wait for that lifecycle state.
+The scanner closes its activity in response to capture completion, and the callback only runs after capture validation succeeds. Present review UI from the host. If navigation requires the host to be resumed, wait for that lifecycle state.
 
-The callback receives a `WDODocumentScanResult`: `requestedDocumentType` identifies what the app asked the user to scan, and `documentClassInfo` (`WDODocumentClassInfo`) describes what the scanner recognized. If classification is unavailable, its fields are empty. Extracted fields use models such as `WDODocumentText` (`value` is the best available text) and `WDODocumentDate`. For per-side details, use `subResults` (`WDODocumentSideScanResult`), which can contain visual inspection zone (`WDODocumentVizResult`), machine-readable zone (`WDODocumentMrzResult`), and barcode (`WDODocumentBarcodeResult`) data. Not every field is available on every document; handle missing values and do not log OCR data.
+The callback receives a `WDODocumentScanResult`: `requestedDocumentType` identifies what the app asked the user to scan, and `documentClassInfo` (`WDODocumentClassInfo`) describes what the scanner recognized. If classification is unavailable, its fields are empty. Extracted fields use models such as `WDODocumentText` (`value` is the best available text) and `WDODocumentDate`. For per-side details, use `subResults` (`WDODocumentSideScanResult`), which can contain visual inspection zone (`WDODocumentVizResult`), machine-readable zone (`WDODocumentMrzResult`), and barcode (`WDODocumentBarcodeResult`) data. Not every field is available on every document. Handle missing values and do not log OCR data.
 
 The OCR result contains no images, including document, face, signature, and barcode crops. The module uses captured input images internally for upload.
 
 ## Observe progress
 
-Pass `progressCallback` if your UI needs updates. It receives `WDODocumentScanningStatus` values: `RetrievingLicense`, `InitializingSDK`, `Scanning`, `UploadingDocuments(progress)`, and `Finished`. It can also report `UserCancel` or `Error(error)`. `UploadingDocuments` signals that upload is starting; do not rely on it for percentage updates. `Finished` means submission completed, not that the backend accepted the document. Use progress for UI feedback, not to advance verification.
+Pass `progressCallback` if your UI needs updates. It receives `WDODocumentScanningStatus` values: `RetrievingLicense`, `InitializingSDK`, `Scanning`, `UploadingDocuments(progress)`, and `Finished`. It can also report `UserCancel` or `Error(error)`. `UploadingDocuments` signals that upload is starting but does not provide reliable percentage updates. `Finished` means submission completed, not that the backend accepted the document. Use progress for UI feedback, not to advance verification.
 
 ## Handle cancellation and errors
 
@@ -163,10 +163,10 @@ Pass `progressCallback` if your UI needs updates. It receives `WDODocumentScanni
 - `ALREADY_IN_PROGRESS`: Wait for the active managed operation to finish before starting another.
 - `LICENSE_RETRIEVAL_FAILED` or `SDK_INITIALIZATION_FAILED`: Check the backend's scanner license setup and any scanner resource settings you overrode.
 - `VENDOR_ERROR` or `MISSING_CAPTURED_IMAGES`: Show a capture error before offering another attempt.
-- `CAPTURE_UI_ERROR`: The app-supplied screen could not be created or did not contain the SDK scanner view. Check the `captureUi` factory; no images are submitted.
-- `DOCUMENT_UPLOAD_FAILED`: Refresh `status()` before retrying. An error does not guarantee that the backend did not receive the upload. The module does not retain images for a replay; if the same document is still pending, offer a new capture.
+- `CAPTURE_UI_ERROR`: The app-supplied screen could not be created or did not contain the SDK scanner view. No images are submitted. Check the `captureUi` factory.
+- `DOCUMENT_UPLOAD_FAILED`: Refresh `status()` before retrying. An error does not guarantee that the backend did not receive the upload. The module does not retain images for a replay. If the same document is still pending, offer a new capture.
 
-`WDODocumentScanningException.reason` is the value to handle in your UI. `originalError` may provide diagnostic context; provider initialization and capture errors do not expose raw vendor exceptions.
+`WDODocumentScanningException.reason` is the value to handle in your UI. `originalError` may provide diagnostic context, but provider initialization and capture errors do not expose raw vendor exceptions.
 
 Cancelling the caller's coroutine propagates cancellation rather than returning `USER_CANCELLED`. If submission was already dispatched, refresh `status()` on resume rather than assuming it was cancelled.
 

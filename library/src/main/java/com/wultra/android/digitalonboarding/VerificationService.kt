@@ -461,7 +461,15 @@ class VerificationService(
         callback: (VerificationResult) -> Unit,
         selection: DocumentScanSelection? = null,
     ) {
-        val selectedFiles = files.toList()
+        val selectedFiles = files.map { file ->
+            DocumentFile(
+                data = file.data.copyOf(),
+                dataSignature = file.dataSignature,
+                type = file.type,
+                side = file.side,
+                originalDocumentId = file.originalDocumentId,
+            )
+        }
         stateEvents.post {
             if (!stateStore.isCurrentScan(expected, selection)) {
                 WDOLogger.w("Cannot submit documents for a previous process or selection.")

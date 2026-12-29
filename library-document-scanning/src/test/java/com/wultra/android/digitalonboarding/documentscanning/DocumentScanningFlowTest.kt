@@ -280,6 +280,37 @@ class DocumentScanningFlowTest {
     )
 
     @Test
+    fun `front-only capture follows side requirements for the recognized country`() = runTest {
+        for (oneSidedCountry in listOf("SVK", null)) {
+            val requirements = ConfigurationDocuments(
+                totalRequiredDocumentsCount = 1,
+                groups = listOf(
+                    ConfigurationDocumentGroup(1, listOf(ConfigurationDocument("ID_CARD", 2, "CZE"))),
+                    ConfigurationDocumentGroup(1, listOf(ConfigurationDocument("ID_CARD", 1, oneSidedCountry)))
+                )
+            )
+            val backend = Backend().apply { snapshot = DocumentScanSelection("process", ScannedDocument("ID_CARD")) }
+            val frontOnly = CapturedDocument(
+                "result",
+                "ID_CARD",
+                listOf(CapturedSide(DocumentSide.FRONT, byteArrayOf(1))),
+                recognizedCountry = "cze"
+            )
+            val session = Session().apply { captured = frontOnly }
+            val flow = DocumentScanningFlow(backend, requirements) { _, _ -> session }
+
+            expectFailure(WDODocumentScanningException.Reason.MISSING_CAPTURED_IMAGES) {
+                flow.run({ error("Incomplete Czech ID must not reach OCR review") }, null)
+            }
+            assertEquals(0, backend.submissions)
+
+            session.captured = frontOnly.copy(recognizedCountry = "SVK")
+            flow.run(null, null)
+            assertEquals(1, backend.submissions)
+        }
+    }
+
+    @Test
     fun `multi-side re-upload preserves the original server ID for each side`() = runTest {
         val document = ScanTestDocuments.rejectedIdCard("original-front", "original-back")
         val backend = Backend().apply {
