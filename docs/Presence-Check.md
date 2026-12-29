@@ -13,7 +13,7 @@ Your app can replace the screens around capture, such as the instructions, waiti
 
 ## Configure the presence check
 
-Pass a `WDOPresenceCheckConfiguration` as the `configuration` argument to `startPresenceCheck()`. Configuration is optional: unset (`null`) option values retain iProov's defaults. Color options take Android color integers (`@ColorInt`), not resource IDs; resolve color resources with `Context.getColor()` before passing them in.
+Pass a `WDOPresenceCheckConfiguration` as the `configuration` argument to `startPresenceCheck()`. Configuration is optional: unset (`null`) option values retain iProov's defaults. Color options take Android color integers (`@ColorInt`), not resource IDs. Resolve color resources with `Context.getColor()` before passing them in.
 
 This example sets branding, styles the built-in prompts, and enables vibration feedback for Genuine Presence Assurance. The `R` entries are resources supplied by your app.
 
@@ -50,7 +50,7 @@ fun createPresenceCheckConfiguration(context: Context) = WDOPresenceCheckConfigu
 
 ### Assurance modes and accessibility
 
-The backend determines which assurance mode runs. Setting `genuinePresenceAssurance` or `livenessAssurance` customizes that mode's capture UI; it does not select the mode.
+The backend determines which assurance mode runs. Setting `genuinePresenceAssurance` or `livenessAssurance` only customizes that mode's capture UI.
 
 | Model under `Options` | Properties | What they control |
 |---|---|---|
@@ -106,7 +106,7 @@ Use `WDOPresenceCheckException.reason` to decide what to show or do next:
 
 - `USER_CANCELLED` means the user closed the capture. Return them to your verification UI without treating cancellation as a rejection.
 - `REJECTED` means the capture was not accepted. The SDK does not submit confirmation. Show the rejection without advancing the flow. Before offering another attempt after cancellation or rejection, refresh `status()` and only restart capture if the state is still `PRESENCE_CHECK`.
-- `INVALID_STATE` means the check cannot run for the current verification state or the process has changed. Refresh `status()` and follow the returned state.
+- `INVALID_STATE` means the check cannot run for the current verification state or the attempt is no longer current. Restarting verification invalidates any outstanding capture, even if the server reuses the process ID. Refresh `status()` and follow the returned state. If it is `PRESENCE_CHECK`, start a new capture.
 - `ALREADY_IN_PROGRESS` means another managed verification operation is active on this service. Wait for it to finish rather than launching a second check.
 - `TOKEN_RETRIEVAL_FAILED`, `MISSING_VERIFICATION_TOKEN`, and `INVALID_STREAMING_URL` indicate a session setup problem. Check the backend response or the configured fallback URL as applicable.
 - `VENDOR_ERROR` means the capture SDK could not start or complete the session. `originalError` contains a sanitized error for this case, not the underlying provider exception.

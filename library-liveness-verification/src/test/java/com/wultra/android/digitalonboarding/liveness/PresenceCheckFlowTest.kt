@@ -197,6 +197,35 @@ class PresenceCheckFlowTest {
     }
 
     @Test
+    fun restartedAttemptWithSameProcessIdDoesNotSubmitOldCapture() = runTest {
+        session.events = flow {
+            presenceCheckProcess.attempt = FakeAttempt("process")
+            emit(PresenceCheckEvent.Success)
+        }
+        expectFailure(WDOPresenceCheckException.Reason.INVALID_STATE)
+        assertEquals(0, presenceCheckProcess.submissions)
+        assertFalse(presenceCheckProcess.acquired)
+
+        session.events = flowOf(PresenceCheckEvent.Success)
+        flow.run(WDOPresenceCheckConfiguration(), events::add)
+        assertEquals(1, presenceCheckProcess.submissions)
+    }
+
+    @Test
+    fun reportsInvalidStateWhenServiceRejectsAttemptAtInitOrSubmit() = runTest {
+        val stale = VerificationService.Fail(ApiError(VerificationService.ActivationMissingStatusException))
+        val validInit = presenceCheckProcess.initResult
+        presenceCheckProcess.initResult = WDOResult.failure(stale)
+        expectFailure(WDOPresenceCheckException.Reason.INVALID_STATE)
+        assertEquals(0, presenceCheckProcess.submissions)
+
+        presenceCheckProcess.initResult = validInit
+        presenceCheckProcess.submitResult = WDOResult.failure(stale)
+        expectFailure(WDOPresenceCheckException.Reason.INVALID_STATE)
+        assertFalse(events.contains(WDOPresenceCheckStatus.Finished))
+    }
+
+    @Test
     fun processChangeDuringUploadNotificationPreventsSubmission() = runTest {
         try {
             flow.run(WDOPresenceCheckConfiguration()) {
@@ -267,9 +296,14 @@ class PresenceCheckFlowTest {
         override fun cancel() { cancelled = true }
     }
 
-    private class FakePresenceCheckProcess : PresenceCheckProcess {
+    private data class FakeAttempt(val processId: String)
+
+    private class FakePresenceCheckProcess : PresenceCheckProcess<FakeAttempt> {
         var acquired = false
-        var processId: String? = "process"
+        var attempt: FakeAttempt? = FakeAttempt("process")
+        var processId: String?
+            get() = attempt?.processId
+            set(value) { attempt = value?.let(::FakeAttempt) }
         var submissions = 0
         var initException: Exception? = null
         var submitException: Exception? = null
@@ -285,12 +319,12 @@ class PresenceCheckFlowTest {
             return true
         }
         override fun release() { acquired = false }
-        override fun currentProcessId(): String? = processId
-        override suspend fun initialize(processId: String): WDOResult<Map<String, Any>, VerificationService.Fail> {
+        override fun currentAttempt(): FakeAttempt? = attempt
+        override suspend fun initialize(attempt: FakeAttempt): WDOResult<Map<String, Any>, VerificationService.Fail> {
             initException?.let { throw it }
             return initResult
         }
-        override suspend fun submit(processId: String): WDOResult<VerificationService.Success, VerificationService.Fail> {
+        override suspend fun submit(attempt: FakeAttempt): WDOResult<VerificationService.Success, VerificationService.Fail> {
             submissions++
             submitException?.let { throw it }
             pendingSubmission?.await()

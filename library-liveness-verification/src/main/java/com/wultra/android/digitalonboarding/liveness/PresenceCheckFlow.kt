@@ -17,6 +17,7 @@
 package com.wultra.android.digitalonboarding.liveness
 
 import com.wultra.android.digitalonboarding.VerificationService
+import com.wultra.android.digitalonboarding.WDOCustomIntegrationApi
 import com.wultra.android.digitalonboarding.WDOPresenceCheckConfiguration
 import com.wultra.android.digitalonboarding.WDOPresenceCheckException
 import com.wultra.android.digitalonboarding.WDOPresenceCheckStatus
@@ -32,12 +33,12 @@ import kotlinx.coroutines.withContext
 import java.net.URI
 import java.net.URISyntaxException
 
-internal interface PresenceCheckProcess {
+internal interface PresenceCheckProcess<Attempt : Any> {
     fun acquire(): Boolean
     fun release()
-    fun currentProcessId(): String?
-    suspend fun initialize(processId: String): WDOResult<Map<String, Any>, VerificationService.Fail>
-    suspend fun submit(processId: String): WDOResult<VerificationService.Success, VerificationService.Fail>
+    fun currentAttempt(): Attempt?
+    suspend fun initialize(attempt: Attempt): WDOResult<Map<String, Any>, VerificationService.Fail>
+    suspend fun submit(attempt: Attempt): WDOResult<VerificationService.Success, VerificationService.Fail>
 }
 
 internal interface PresenceCheckSession {
@@ -57,8 +58,9 @@ internal sealed class PresenceCheckEvent {
 
 private const val DEFAULT_STREAMING_URL = "wss://eu3.rp.secure.iproov.me/ws"
 
-internal class PresenceCheckFlow(
-    private val presenceCheckProcess: PresenceCheckProcess,
+@OptIn(WDOCustomIntegrationApi::class)
+internal class PresenceCheckFlow<Attempt : Any>(
+    private val presenceCheckProcess: PresenceCheckProcess<Attempt>,
     private val createSession: (String, String, WDOPresenceCheckConfiguration.Options) -> PresenceCheckSession
 ) {
     suspend fun run(
@@ -76,17 +78,27 @@ internal class PresenceCheckFlow(
             fail(WDOPresenceCheckException.Reason.VENDOR_ERROR, IllegalStateException(message))
         }
 
+        fun backendFailure(reason: WDOPresenceCheckException.Reason, failure: VerificationService.Fail?): Nothing {
+            if (failure?.isMissingStatus == true) {
+                fail(WDOPresenceCheckException.Reason.INVALID_STATE)
+            }
+            fail(reason, failure)
+        }
+
         if (!presenceCheckProcess.acquire()) {
             fail(WDOPresenceCheckException.Reason.ALREADY_IN_PROGRESS)
         }
         try {
-            val processId = presenceCheckProcess.currentProcessId() ?: fail(WDOPresenceCheckException.Reason.INVALID_STATE)
+            val attempt = presenceCheckProcess.currentAttempt() ?: fail(WDOPresenceCheckException.Reason.INVALID_STATE)
+            fun requireCurrentAttempt() {
+                if (presenceCheckProcess.currentAttempt() !== attempt) fail(WDOPresenceCheckException.Reason.INVALID_STATE)
+            }
             progress?.invoke(WDOPresenceCheckStatus.RetrievingToken)
             currentCoroutineContext().ensureActive()
-            if (presenceCheckProcess.currentProcessId() != processId) fail(WDOPresenceCheckException.Reason.INVALID_STATE)
+            requireCurrentAttempt()
             val initialized = try {
                 // The callback API cannot cancel a request after it has been dispatched.
-                withContext(NonCancellable) { presenceCheckProcess.initialize(processId) }
+                withContext(NonCancellable) { presenceCheckProcess.initialize(attempt) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -94,7 +106,7 @@ internal class PresenceCheckFlow(
                 fail(WDOPresenceCheckException.Reason.TOKEN_RETRIEVAL_FAILED, e)
             }
             currentCoroutineContext().ensureActive()
-            val attributes = initialized.success ?: fail(
+            val attributes = initialized.success ?: backendFailure(
                 WDOPresenceCheckException.Reason.TOKEN_RETRIEVAL_FAILED,
                 initialized.failure
             )
@@ -115,7 +127,7 @@ internal class PresenceCheckFlow(
                 fail(WDOPresenceCheckException.Reason.INVALID_STREAMING_URL)
             }
             currentCoroutineContext().ensureActive()
-            if (presenceCheckProcess.currentProcessId() != processId) fail(WDOPresenceCheckException.Reason.INVALID_STATE)
+            requireCurrentAttempt()
             val session = try {
                 createSession(url, token, configuration.options)
             } catch (e: CancellationException) {
@@ -159,12 +171,12 @@ internal class PresenceCheckFlow(
             }
 
             currentCoroutineContext().ensureActive()
-            if (presenceCheckProcess.currentProcessId() != processId) fail(WDOPresenceCheckException.Reason.INVALID_STATE)
+            requireCurrentAttempt()
             progress?.invoke(WDOPresenceCheckStatus.UploadingConfirmation)
             currentCoroutineContext().ensureActive()
-            if (presenceCheckProcess.currentProcessId() != processId) fail(WDOPresenceCheckException.Reason.INVALID_STATE)
+            requireCurrentAttempt()
             val submitted = try {
-                withContext(NonCancellable) { presenceCheckProcess.submit(processId) }
+                withContext(NonCancellable) { presenceCheckProcess.submit(attempt) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -172,7 +184,7 @@ internal class PresenceCheckFlow(
                 fail(WDOPresenceCheckException.Reason.CONFIRMATION_UPLOAD_FAILED, e)
             }
             currentCoroutineContext().ensureActive()
-            val result = submitted.success ?: fail(
+            val result = submitted.success ?: backendFailure(
                 WDOPresenceCheckException.Reason.CONFIRMATION_UPLOAD_FAILED,
                 submitted.failure
             )

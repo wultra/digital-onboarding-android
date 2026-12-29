@@ -34,6 +34,7 @@ import okhttp3.Response
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -437,15 +438,46 @@ class VerificationStateStoreTest {
         val oldPoll = checkNotNull(store.joinPoll { })
         val presence = response("process", VerificationPhase.PRESENCE_CHECK)
         store.applyStatus(oldPoll, presence)
-        assertTrue(store.snapshot.presenceCheckEligible)
+        val originalAttempt = checkNotNull(store.snapshot.presenceCheckAttempt)
 
         assertTrue(store.advance(store.snapshot, clearScan = true))
         val replacement = checkNotNull(store.refreshPoll())
         assertNull(store.applyStatus(oldPoll, presence))
-        assertFalse(store.snapshot.presenceCheckEligible)
+        assertNull(store.snapshot.presenceCheckAttempt)
 
         store.applyStatus(replacement, presence)
-        assertTrue(store.snapshot.presenceCheckEligible)
+        val replacementAttempt = checkNotNull(store.snapshot.presenceCheckAttempt)
+        assertEquals(originalAttempt.processId, replacementAttempt.processId)
+        assertTrue(originalAttempt !== replacementAttempt)
+    }
+
+    @Test
+    fun pollsCannotRestorePresenceAttemptWhileRestartIsPending() {
+        val presence = response("process", VerificationPhase.PRESENCE_CHECK)
+        fun applyPresenceStatus() {
+            val poll = checkNotNull(store.joinPoll { })
+            store.applyStatus(poll, presence)
+            store.takeCallbacks(poll)
+        }
+        applyPresenceStatus()
+        val originalAttempt = checkNotNull(store.snapshot.presenceCheckAttempt)
+        applyPresenceStatus()
+        assertSame(originalAttempt, store.snapshot.presenceCheckAttempt)
+
+        store.beginRestart("process")
+        store.beginRestart("process")
+        applyPresenceStatus()
+        assertNull(store.snapshot.presenceCheckAttempt)
+
+        store.endRestart("process")
+        applyPresenceStatus()
+        assertNull(store.snapshot.presenceCheckAttempt)
+
+        store.endRestart("process")
+        applyPresenceStatus()
+        val replacementAttempt = checkNotNull(store.snapshot.presenceCheckAttempt)
+        assertEquals(originalAttempt.processId, replacementAttempt.processId)
+        assertTrue(originalAttempt !== replacementAttempt)
     }
 
     private fun cachedFront(processId: String): String? =

@@ -18,6 +18,7 @@ package com.wultra.android.digitalonboarding
 
 import androidx.annotation.MainThread
 import com.iproov.sdk.api.IProov
+import com.wultra.android.digitalonboarding.VerificationService.PresenceCheckAttempt
 import com.wultra.android.digitalonboarding.liveness.PresenceCheckProcess
 import com.wultra.android.digitalonboarding.liveness.PresenceCheckEvent
 import com.wultra.android.digitalonboarding.liveness.PresenceCheckFlow
@@ -50,21 +51,21 @@ suspend fun VerificationService.startPresenceCheck(
 }
 
 @OptIn(WDOCustomIntegrationApi::class)
-private class VerificationServicePresenceCheckProcess(private val service: VerificationService) : PresenceCheckProcess {
+private class VerificationServicePresenceCheckProcess(private val service: VerificationService) : PresenceCheckProcess<PresenceCheckAttempt> {
     override fun acquire(): Boolean = service.tryAcquireIntegration()
     override fun release() = service.releaseIntegration()
-    override fun currentProcessId(): String? = service.integrationPresenceCheckProcessId()
+    override fun currentAttempt(): PresenceCheckAttempt? = service.integrationPresenceCheckAttempt()
 
-    override suspend fun initialize(processId: String): WDOResult<Map<String, Any>, VerificationService.Fail> =
+    override suspend fun initialize(attempt: PresenceCheckAttempt): WDOResult<Map<String, Any>, VerificationService.Fail> =
         suspendCancellableCoroutine { continuation ->
-            service.presenceCheckInitForProcess(processId) { result ->
+            service.presenceCheckInitForAttempt(attempt) { result ->
                 if (continuation.isActive) continuation.resume(result)
             }
         }
 
-    override suspend fun submit(processId: String): WDOResult<VerificationService.Success, VerificationService.Fail> =
+    override suspend fun submit(attempt: PresenceCheckAttempt): WDOResult<VerificationService.Success, VerificationService.Fail> =
         suspendCancellableCoroutine { continuation ->
-            service.presenceCheckSubmitForProcess(processId) { result ->
+            service.presenceCheckSubmitForAttempt(attempt) { result ->
                 if (continuation.isActive) continuation.resume(result)
             }
         }
