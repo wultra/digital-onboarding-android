@@ -4,6 +4,8 @@ The liveness verification module initializes the check with the backend, launche
 
 The module uses iProov internally and maps its configuration, progress, and errors to Wultra types. Your app does not need to import iProov models. These types describe the current module, not a provider-independent contract. Other provider modules may expose different options, progress updates, or errors. The app still uses the returned verification state to decide what to show next.
 
+Your app can replace the screens around capture, such as the instructions, waiting screen, and error screens. It can style the built-in iProov capture screen through `WDOPresenceCheckConfiguration.Options`, but it cannot replace the capture screen in the SDK-managed flow. If your app needs to own the capture integration, see [App-Managed Presence Check](App-Managed-Presence-Check.md).
+
 ## Set up the module
 
 - Follow [SDK Integration](SDK-Integration.md#presence-check) to add the liveness module and its Maven repository. The module requires Android 10 (API level 29) or newer.
@@ -11,35 +13,74 @@ The module uses iProov internally and maps its configuration, progress, and erro
 
 ## Configure the presence check
 
-Configuration is optional. To customize capture, create a `WDOPresenceCheckConfiguration`. Its `Options` model exposes the current provider's settings for branding (title, colors, logo, font, and close button), capture appearance (filters, prompts, and oval colors), accessibility, screenshots, and session settings. Unset options retain the provider defaults. The backend determines which assurance mode to run. Use `genuinePresenceAssurance` or `livenessAssurance` to customize that mode's UI.
+Pass a `WDOPresenceCheckConfiguration` as the `configuration` argument to `startPresenceCheck()`. Configuration is optional: unset (`null`) option values retain iProov's defaults. Color options take Android color integers (`@ColorInt`), not resource IDs; resolve color resources with `Context.getColor()` before passing them in.
 
-For example, set a localized title and a custom logo. `localizedTitle` and `logoResId` are values supplied by your app:
+This example sets branding, styles the built-in prompts, and enables vibration feedback for Genuine Presence Assurance. The `R` entries are resources supplied by your app.
 
 ```kotlin
-val configuration = WDOPresenceCheckConfiguration(
+fun createPresenceCheckConfiguration(context: Context) = WDOPresenceCheckConfiguration(
     options = WDOPresenceCheckConfiguration.Options(
-        title = localizedTitle,
-        logo = WDOPresenceCheckConfiguration.Icon.Resource(logoResId)
+        title = context.getString(R.string.presence_check_title),
+        logo = WDOPresenceCheckConfiguration.Icon.Resource(R.drawable.brand_logo),
+        headerBackgroundColor = context.getColor(R.color.presence_check_header),
+        titleTextColor = context.getColor(R.color.presence_check_title),
+        promptTextColor = context.getColor(R.color.presence_check_prompt_text),
+        promptBackgroundColor = context.getColor(R.color.presence_check_prompt_background),
+        promptRoundedCorners = true,
+        genuinePresenceAssurance = WDOPresenceCheckConfiguration.GenuinePresenceAssurance(
+            scanningPrompts = true,
+            vibrationEnabled = true
+        )
     )
 )
 ```
 
-For environment-specific setup, `url` overrides the built-in streaming URL only when the backend does not supply one. The URL must use `wss://` and include a host. An invalid URL results in `INVALID_STREAMING_URL` rather than a fallback. `options.timeoutSecs` sets the session timeout in seconds. If your deployment requires certificate pinning, `options.certificates` accepts Base64-encoded SHA-256 hashes of certificate subject public key information (SPKI).
+### Branding, prompts, and capture appearance
+
+| `Options` property | What it controls |
+|---|---|
+| `title`, `titleTextColor`, `headerBackgroundColor` | Header title, title text color, and header background color. Supply a localized string for `title`. |
+| `font` | Custom font: `Font.Resource(resourceId)` for an Android font resource or `Font.Path(path)` for a font specified by path. |
+| `logo` | Logo image: `Icon.Resource(resourceId)`, `Icon.BitmapIcon(bitmap)`, or `Icon.DrawableIcon(drawable)`. |
+| `closeButton` | `CloseButton(icon = ..., colorTint = ...)` overrides the close button icon and tint independently. The `icon` accepts the same `Icon` variants as `logo`. |
+| `filter` | `Filter.Natural(style)` uses `NaturalStyle.CLEAR` (the default when constructing `Natural()`) or `NaturalStyle.BLUR`. `Filter.LineDrawing(style, foregroundColor, backgroundColor)` uses `LineDrawingStyle.CLASSIC`, `SHADED`, or `VIBRANT` with the specified colors. |
+| `surroundColor`, `disableExteriorEffects` | Color of the area around the capture oval and whether to disable exterior effects. |
+| `promptTextColor`, `promptBackgroundColor`, `promptRoundedCorners` | Text color, background color, and rounded corners of the built-in prompts. These options do not replace the prompt text. |
+| `enableScreenshots` | Whether screenshots of the capture screen are allowed. |
+
+### Assurance modes and accessibility
+
+The backend determines which assurance mode runs. Setting `genuinePresenceAssurance` or `livenessAssurance` customizes that mode's capture UI; it does not select the mode.
+
+| Model under `Options` | Properties | What they control |
+|---|---|---|
+| `genuinePresenceAssurance` | `readyOvalStrokeColor`, `notReadyOvalStrokeColor` | Oval outline colors for ready and not-ready states. |
+| `genuinePresenceAssurance` | `controlXPosition`, `controlYPosition` | Whether horizontal and vertical positioning controls are enabled, respectively. |
+| `genuinePresenceAssurance` | `scanningPrompts` | Whether prompts are shown during scanning. |
+| `genuinePresenceAssurance` | `vibrationEnabled`, `soundEnabled`, `colorEnabled` | Whether vibration, sound, and color accessibility feedback are enabled, respectively. |
+| `livenessAssurance` | `ovalStrokeColor`, `completedOvalStrokeColor` | Oval outline colors during capture and after completion. |
+
+### Session settings
+
+- `WDOPresenceCheckConfiguration.url` overrides the built-in streaming URL only when the backend does not supply one. The URL must use `wss://` and include a host. An invalid URL results in `INVALID_STREAMING_URL` rather than a fallback.
+- `options.timeoutSecs` sets the session timeout in seconds.
+- `options.certificates` accepts a list of Base64-encoded SHA-256 hashes of certificate subject public key information (SPKI) for deployments that require certificate pinning.
 
 ## Run the presence check
 
-Call `VerificationService.status()` on entry to verification. When the current state is `PRESENCE_CHECK`, show the presence-check screen. When the user taps Start, call the liveness module's `startPresenceCheck()` extension on the same service from a main-thread coroutine. The callbacks in this example represent your app's UI handlers:
+Call `VerificationService.status()` on entry to verification. When the current state is `PRESENCE_CHECK`, show your app's pre-capture screen. When the user taps Start, call the liveness module's `startPresenceCheck()` extension on the same service from a main-thread coroutine. The callbacks in this example represent your app's UI handlers:
 
 ```kotlin
 suspend fun runPresenceCheck(
     verificationService: VerificationService,
+    configuration: WDOPresenceCheckConfiguration,
     showState: (VerificationStateData) -> Unit,
     showCancelled: () -> Unit,
     showRejected: () -> Unit,
     showError: (WDOPresenceCheckException) -> Unit
 ) {
     val result = try {
-        verificationService.startPresenceCheck()
+        verificationService.startPresenceCheck(configuration = configuration)
     } catch (error: WDOPresenceCheckException) {
         when (error.reason) {
             WDOPresenceCheckException.Reason.USER_CANCELLED -> showCancelled()
@@ -53,7 +94,7 @@ suspend fun runPresenceCheck(
 }
 ```
 
-The example uses the defaults. To apply custom settings, call `startPresenceCheck(configuration = configuration)` in the same `try` block.
+Pass the configuration created above to `runPresenceCheck()`. If you want all provider defaults, call `startPresenceCheck()` without a configuration.
 
 ## Observe progress
 
