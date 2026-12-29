@@ -2,7 +2,7 @@
 
 Use this guide if your app integrates a document scanner directly. For new integrations, we recommend [SDK-managed document scanning](Document-Scanning.md).
 
-Keep your provider dependency and make sure your onboarding backend supports it. You do not need the document scanning module. Your app owns camera capture, document and side validation, errors, and submission.
+Keep your provider dependency and make sure your onboarding backend supports it. You do not need the document scanning module. Your app owns camera capture, document and side validation, errors, and submission. Passing `captureUi` or `nativeSettings` to `scanDocument()` does not make the flow app-managed: the SDK still captures and submits the document in both cases.
 
 ## Run the app-managed flow
 

@@ -50,8 +50,7 @@ import com.microblink.blinkid.ux.camera.DesiredAspectRatio
 import com.microblink.blinkid.ux.camera.Resolution
 import com.microblink.blinkid.ux.settings.BlinkIdUxSettings
 import com.microblink.blinkid.ux.theme.AccessibilityStrings
-import com.microblink.blinkid.ux.theme.ScanningStrings
-import com.microblink.blinkid.ux.theme.SdkStrings
+import com.microblink.blinkid.ux.theme.BlinkIdSdkStrings
 import com.microblink.blinkid.ux.theme.UiColors
 import com.wultra.android.digitalonboarding.DocumentType
 import com.wultra.android.digitalonboarding.WDODocumentBarcodeResult
@@ -210,9 +209,9 @@ internal fun WDODocumentScanningConfiguration.UiSettings.toBlinkIdUiSettings(): 
         )
     }
     val mappedStrings = if (scanningStrings != null || accessibilityStrings != null) {
-        val defaultStrings = SdkStrings.Default
+        val defaultStrings = BlinkIdSdkStrings.Default
         val mappedScanning = scanningStrings?.let { s ->
-            ScanningStrings(
+            defaultStrings.blinkIdScanningStrings.copy(
                 instructionsFirstSide = s.instructionsFirstSide,
                 instructionsSecondSide = s.instructionsSecondSide,
                 instructionsFlip = s.instructionsFlip,
@@ -224,7 +223,7 @@ internal fun WDODocumentScanningConfiguration.UiSettings.toBlinkIdUiSettings(): 
                 instructionsMoveCloser = s.instructionsMoveCloser,
                 snackbarFlashlightWarning = s.snackbarFlashlightWarning
             )
-        } ?: defaultStrings.scanningStrings
+        } ?: defaultStrings.blinkIdScanningStrings
         val mappedAccessibility = accessibilityStrings?.let { a ->
             AccessibilityStrings(
                 scanCompleted = a.scanCompleted,
@@ -238,8 +237,11 @@ internal fun WDODocumentScanningConfiguration.UiSettings.toBlinkIdUiSettings(): 
                 flashlightOff = a.flashlightOff,
                 flashlightOn = a.flashlightOn
             )
-        } ?: defaultStrings.accessibilityStrings
-        SdkStrings(mappedScanning, mappedAccessibility)
+        } ?: defaultStrings.blinkIdAccessibilityStrings
+        defaultStrings.copy(
+            blinkIdScanningStrings = mappedScanning,
+            blinkIdAccessibilityStrings = mappedAccessibility
+        )
     } else {
         null
     }

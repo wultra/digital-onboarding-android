@@ -18,9 +18,16 @@ package com.wultra.android.digitalonboarding.documentscanning
 
 import android.content.Intent
 import android.os.Bundle
+import android.view.View
+import android.view.ViewGroup
 import android.view.WindowManager.LayoutParams.FLAG_SECURE
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.viewinterop.AndroidView
 import com.microblink.blinkid.core.BlinkIdSdk
 import com.microblink.blinkid.core.session.BlinkIdScanningResult
 import com.microblink.blinkid.core.session.BlinkIdSessionSettings
@@ -28,6 +35,9 @@ import com.microblink.blinkid.ux.BlinkIdCameraScanningScreen
 import com.microblink.blinkid.ux.UiSettings
 import com.microblink.blinkid.ux.camera.CameraSettings
 import com.microblink.blinkid.ux.settings.BlinkIdUxSettings
+import com.wultra.android.digitalonboarding.WDODocumentCaptureUi
+import com.wultra.android.digitalonboarding.WDODocumentScanningConfiguration
+import com.wultra.android.digitalonboarding.WDODocumentScanningException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.DisposableHandle
 import java.util.UUID
@@ -39,6 +49,8 @@ internal class ActiveScanSession(
     val uxSettings: BlinkIdUxSettings,
     val uiSettings: UiSettings,
     val cameraSettings: CameraSettings,
+    val hostUiSettings: WDODocumentScanningConfiguration.UiSettings,
+    val captureUi: WDODocumentCaptureUi?,
     val result: CompletableDeferred<BlinkIdScanningResult?>
 )
 
@@ -85,17 +97,62 @@ internal class WDODocumentScanActivity : ComponentActivity() {
                 }
             }
         }
-        setContent {
-            BlinkIdCameraScanningScreen(
-                blinkIdSdk = session.sdk,
-                uxSettings = session.uxSettings,
-                uiSettings = session.uiSettings,
-                cameraSettings = session.cameraSettings,
-                sessionSettings = session.sessionSettings,
-                onScanningSuccess = { session.result.complete(it) },
-                onScanningCanceled = { session.result.complete(null) }
-            )
+        val hostUi = session.hostUiSettings
+        val customRoot = session.captureUi?.let {
+            try {
+                createCaptureView(session, it)
+            } catch (e: RuntimeException) {
+                session.result.completeExceptionally(
+                    WDODocumentScanningException(WDODocumentScanningException.Reason.CAPTURE_UI_ERROR, e)
+                )
+                return
+            }
         }
+        if (session.result.isCompleted) return
+
+        window.applyScannerSystemBars(hostUi)
+        if (customRoot == null) {
+            hostUi.cameraPreviewMaskColor?.let {
+                findViewById<ViewGroup>(android.R.id.content).maskCameraPreview(it)
+            }
+        }
+        setContent {
+            ScannerSystemBarBackgrounds(hostUi) {
+                if (customRoot == null) {
+                    Scanner(session)
+                } else {
+                    AndroidView(factory = { customRoot }, modifier = Modifier.fillMaxSize())
+                }
+            }
+        }
+    }
+
+    private fun createCaptureView(session: ActiveScanSession, captureUi: WDODocumentCaptureUi): View {
+        val scanner: View = ComposeView(this).apply {
+            session.hostUiSettings.cameraPreviewMaskColor?.let { maskCameraPreview(it) }
+            setContent { Scanner(session) }
+        }
+        val root = captureUi.createView(this, scanner) {
+            if (sessionId != null && !isFinishing) session.result.complete(null)
+        }
+        require(root.parent == null) { "Capture UI must return an unattached root view." }
+        require(generateSequence(scanner) { it.parent as? View }.any { it === root }) {
+            "Capture UI must include the SDK scanner view."
+        }
+        return root
+    }
+
+    @Composable
+    private fun Scanner(session: ActiveScanSession) {
+        BlinkIdCameraScanningScreen(
+            blinkIdSdk = session.sdk,
+            uxSettings = session.uxSettings,
+            uiSettings = session.uiSettings,
+            cameraSettings = session.cameraSettings,
+            sessionSettings = session.sessionSettings,
+            onScanningSuccess = { session.result.complete(it) },
+            onScanningCanceled = { session.result.complete(null) }
+        )
     }
 
     override fun onDestroy() {
@@ -104,6 +161,7 @@ internal class WDODocumentScanActivity : ComponentActivity() {
         if (isFinishing) {
             sessionId?.let(DocumentScanSessionStore::get)?.result?.complete(null)
         }
+        sessionId = null
         super.onDestroy()
     }
 
