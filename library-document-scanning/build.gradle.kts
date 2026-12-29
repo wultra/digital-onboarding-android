@@ -35,10 +35,13 @@ afterEvaluate {
                     .setValue("wultra-digital-onboarding")
                 val runtimeDependencies = dependencies.filter {
                     (it.field("groupId") == "com.microblink" && it.field("artifactId") == "blinkid-ux") ||
+                        (it.field("groupId") == "androidx.camera" && it.field("artifactId") == "camera-view") ||
                         (it.field("groupId") == "org.jetbrains.kotlinx" && it.field("artifactId") == "kotlinx-coroutines-android") ||
                         (it.field("groupId") == "androidx.activity" && it.field("artifactId") == "activity-compose")
                 }
-                check(runtimeDependencies.size == 3) { "Expected BlinkID, coroutines and activity-compose dependencies in the POM" }
+                check(runtimeDependencies.size == 4) {
+                    "Expected BlinkID, CameraX, coroutines and activity-compose dependencies in the POM"
+                }
                 runtimeDependencies.forEach { it.appendNode("scope", "runtime") }
             }
         }
@@ -76,6 +79,7 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("androidx.activity:activity-compose:1.10.0")
     implementation("com.microblink:blinkid-ux:8002.0.0")
+    implementation("androidx.camera:camera-view:1.6.1")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.9.0")
     testImplementation("com.wultra.android.powerauth:powerauth-networking:3.0.0")

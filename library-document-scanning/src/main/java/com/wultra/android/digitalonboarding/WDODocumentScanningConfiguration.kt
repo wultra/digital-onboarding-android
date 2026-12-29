@@ -101,6 +101,7 @@ class WDODocumentScanningConfiguration(
         val inputImageMargin: Float? = null,
         val dotsPerInch: Int? = null,
         val extensionFactor: Float? = null,
+        /** Sensitivity of captured-image quality detection, not a camera preview effect. */
         val blurSensitivityLevel: SensitivityLevel? = null,
         val rejectBlurredImages: Boolean? = null,
         val glareSensitivityLevel: SensitivityLevel? = null,
@@ -214,7 +215,23 @@ class WDODocumentScanningConfiguration(
         val scanningStrings: ScanningStrings? = null,
         val accessibilityStrings: AccessibilityStrings? = null,
         val showOnboardingDialog: Boolean = false,
-        val showHelpButton: Boolean = true
+        val showHelpButton: Boolean = true,
+        /** Opaque color that replaces the live camera preview without stopping capture. */
+        @ColorInt val cameraPreviewMaskColor: Int? = null,
+        val statusBar: SystemBarStyle? = null,
+        val navigationBar: SystemBarStyle? = null
+    ) {
+        init {
+            require(cameraPreviewMaskColor == null || cameraPreviewMaskColor ushr 24 == 0xff) {
+                "cameraPreviewMaskColor must be opaque."
+            }
+        }
+    }
+
+    /** Appearance of an Android system bar in the scanner activity. */
+    class SystemBarStyle(
+        @ColorInt val backgroundColor: Int,
+        val lightIcons: Boolean
     )
 
     /** Camera lens facing. */

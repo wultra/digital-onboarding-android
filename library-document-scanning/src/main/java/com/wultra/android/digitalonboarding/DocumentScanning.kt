@@ -64,12 +64,52 @@ private const val JPEG_COMPRESSION_QUALITY = 90
  * @throws WDODocumentScanningException if the scan or upload cannot complete.
  */
 @MainThread
-@OptIn(WDOCustomIntegrationApi::class)
 suspend fun VerificationService.scanDocument(
     activity: ComponentActivity,
     configuration: WDODocumentScanningConfiguration = WDODocumentScanningConfiguration(),
     onDocumentScanned: (suspend (WDODocumentScanResult) -> WDODocumentScanDecision)? = null,
     progressCallback: ((WDODocumentScanningStatus) -> Unit)? = null
+): VerificationService.Success =
+    scanDocumentInternal(activity, configuration, null, null, onDocumentScanned, progressCallback)
+
+/**
+ * Runs [scanDocument] with an app-supplied [captureUi] around the SDK-managed scanner.
+ * Licensing, capture, validation, OCR review, and upload work the same as on the built-in screen.
+ */
+@MainThread
+suspend fun VerificationService.scanDocument(
+    activity: ComponentActivity,
+    captureUi: WDODocumentCaptureUi,
+    configuration: WDODocumentScanningConfiguration = WDODocumentScanningConfiguration(),
+    onDocumentScanned: (suspend (WDODocumentScanResult) -> WDODocumentScanDecision)? = null,
+    progressCallback: ((WDODocumentScanningStatus) -> Unit)? = null
+): VerificationService.Success =
+    scanDocumentInternal(activity, configuration, null, captureUi, onDocumentScanned, progressCallback)
+
+/**
+ * Runs a document scan with native settings overrides for the built-in scanner.
+ *
+ * Add the matching BlinkID UX dependency to the app's compile classpath to use this API.
+ * The SDK still owns licensing, capturing the images needed for upload, and handling the scan result.
+ */
+@MainThread
+suspend fun VerificationService.scanDocument(
+    activity: ComponentActivity,
+    nativeSettings: WDONativeDocumentScanningSettings,
+    configuration: WDODocumentScanningConfiguration = WDODocumentScanningConfiguration(),
+    onDocumentScanned: (suspend (WDODocumentScanResult) -> WDODocumentScanDecision)? = null,
+    progressCallback: ((WDODocumentScanningStatus) -> Unit)? = null
+): VerificationService.Success =
+    scanDocumentInternal(activity, configuration, nativeSettings, null, onDocumentScanned, progressCallback)
+
+@OptIn(WDOCustomIntegrationApi::class)
+private suspend fun VerificationService.scanDocumentInternal(
+    activity: ComponentActivity,
+    configuration: WDODocumentScanningConfiguration,
+    nativeSettings: WDONativeDocumentScanningSettings?,
+    captureUi: WDODocumentCaptureUi?,
+    onDocumentScanned: (suspend (WDODocumentScanResult) -> WDODocumentScanDecision)?,
+    progressCallback: ((WDODocumentScanningStatus) -> Unit)?
 ): VerificationService.Success {
     val backend = VerificationServiceDocumentScanningBackend(this)
     val appContext = integrationAppContext
@@ -80,6 +120,8 @@ suspend fun VerificationService.scanDocument(
             activity = activity,
             sdk = sdk,
             configuration = configuration,
+            nativeSettings = nativeSettings,
+            captureUi = captureUi,
             requestedDocumentType = requestedDocumentType
         )
     }.run(onDocumentScanned, progressCallback)
@@ -117,16 +159,24 @@ private class BlinkIdDocumentScanningSession(
     private val activity: ComponentActivity,
     private val sdk: BlinkIdSdk,
     private val configuration: WDODocumentScanningConfiguration,
+    private val nativeSettings: WDONativeDocumentScanningSettings?,
+    private val captureUi: WDODocumentCaptureUi?,
     private val requestedDocumentType: DocumentType
 ) : DocumentScanningSession<WDODocumentScanResult> {
     override suspend fun scan(): CapturedDocument<WDODocumentScanResult>? {
         val deferred = CompletableDeferred<BlinkIdScanningResult?>()
+        val sessionSettings = configuration.sessionSettings.toBlinkIdSessionSettings()
+        val uxSettings = configuration.uxSettings.toBlinkIdUxSettings()
+        val uiSettings = configuration.uiSettings.toBlinkIdUiSettings()
+        val cameraSettings = configuration.cameraSettings.toBlinkIdCameraSettings()
         val activeSession = ActiveScanSession(
             sdk = sdk,
-            sessionSettings = configuration.sessionSettings.toBlinkIdSessionSettings(),
-            uxSettings = configuration.uxSettings.toBlinkIdUxSettings(),
-            uiSettings = configuration.uiSettings.toBlinkIdUiSettings(),
-            cameraSettings = configuration.cameraSettings.toBlinkIdCameraSettings(),
+            sessionSettings = nativeSettings?.customizeSession(sessionSettings) ?: sessionSettings,
+            uxSettings = nativeSettings?.ux?.invoke(uxSettings) ?: uxSettings,
+            uiSettings = nativeSettings?.ui?.invoke(uiSettings) ?: uiSettings,
+            cameraSettings = nativeSettings?.camera?.invoke(cameraSettings) ?: cameraSettings,
+            hostUiSettings = configuration.uiSettings,
+            captureUi = captureUi,
             result = deferred
         )
         val sessionId = DocumentScanSessionStore.put(activeSession)
