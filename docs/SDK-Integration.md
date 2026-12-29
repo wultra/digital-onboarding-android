@@ -25,13 +25,35 @@ Add the managed modules for the steps your backend uses. The choice is independe
 
 ## Document scanning
 
-SDK-managed document scanning requires **Android 9** (API level 28) or newer. Add the module from Maven Central at the same version as the core SDK:
+SDK-managed document scanning requires **Android 9** (API level 28) or newer. Two optional modules are available from Maven Central at the same version as the core SDK, depending on your backend configuration:
+
+- **Microblink BlinkID** (on-device OCR and document/country classification):
 
 ```kotlin
 implementation("com.wultra.android.digitalonboarding:wultra-digital-onboarding-document-scanning:VERSION_DEFINITION")
 ```
 
-You don't need a separate BlinkID dependency. See [Document Scanning](Document-Scanning.md) for backend prerequisites and usage. If you use [app-managed document scanning](App-Managed-Document-Scanning.md), you don't need the module. Check your provider's Android requirements.
+- **Microblink BlinkID Verify** (image capture for server-side verification):
+
+```kotlin
+implementation("com.wultra.android.digitalonboarding:wultra-digital-onboarding-document-scanning-verify:VERSION_DEFINITION")
+```
+
+You don't need a separate BlinkID or BlinkID Verify dependency. See [Document Scanning (BlinkID)](Document-Scanning.md) or [Document Scanning (BlinkID Verify)](Document-Scanning-Verify.md) for backend prerequisites and usage. If you use [app-managed document scanning](App-Managed-Document-Scanning.md), you don't need either module. Check your provider's Android requirements.
+
+### Choosing between BlinkID and BlinkID Verify
+
+- **Backend and license configuration (primary driver):** Your Enrollment Onboarding Server configuration and Microblink license determine which module to use. A BlinkID license cannot initialize BlinkID Verify and vice versa — choosing the wrong module fails at SDK initialization.
+- **Mutual exclusivity:** Do not add both document scanning modules to the same build variant.
+- **Compose & SDK requirements:** `wultra-digital-onboarding-document-scanning-verify` pulls Jetpack Compose UI `1.11.2` and `androidx.activity:activity-compose:1.13.0` as runtime dependencies (required by BlinkID Verify `4000.0.1`). If your app uses an older Compose BOM or `compileSdk < 36`, align your Compose and `compileSdk` versions to avoid transitive dependency conflicts.
+
+| Capability | BlinkID (`wultra-digital-onboarding-document-scanning`) | BlinkID Verify (`wultra-digital-onboarding-document-scanning-verify`) |
+|---|---|---|
+| Entry point | `scanDocument()` | `scanDocumentVerify()` |
+| On-device OCR & `onDocumentScanned` review | Yes | No |
+| Client-side document type & issuing country checks | Yes | No (performed server-side) |
+| Required side-count validation (`sideCount`) | Yes | Yes |
+| Server-side document verification / fraud checks | Depending on backend | Yes (primary flow) |
 
 ## Presence check
 

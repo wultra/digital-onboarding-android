@@ -15,11 +15,13 @@ Starting with 4.0, we recommend SDK-managed document scanning and presence check
 
 ### Adopt SDK-managed document scanning (optional)
 
-1. Follow the [module setup instructions](Document-Scanning.md#set-up-the-module), including the Android and backend requirements.
-2. Keep your document selection UI. When verification reaches `SCAN_DOCUMENT`, replace manual scanner initialization, capture, and upload with [`scanDocument()`](Document-Scanning.md#run-document-scanning). Pass the document requirements from the current process configuration and continue from `result.state`.
-3. If your app had an OCR review screen, use `onDocumentScanned` to show it and return the user's decision. Do not separately call `documentsInitSDK()` or `documentsSubmit()` for a scan handled by the module.
-4. Remove the old BlinkID scanner code and direct dependency from the build variant adopting SDK-managed scanning. Do not mix App-managed BlinkID 7 with the module's BlinkID UX 8 runtime in the same variant.
-5. On upload failure, refresh `status()` and offer a rescan if the document is still pending. Unlike an App-managed flow that retains images, `scanDocument()` cannot retry an upload using the previous capture.
+Choose either the [BlinkID module](Document-Scanning.md) (`wultra-digital-onboarding-document-scanning`) for on-device OCR and document/country classification, or the [BlinkID Verify module](Document-Scanning-Verify.md) (`wultra-digital-onboarding-document-scanning-verify`) for capture-only server-side verification:
+
+1. Follow the [BlinkID module setup instructions](Document-Scanning.md#set-up-the-module) or [BlinkID Verify module setup instructions](Document-Scanning-Verify.md#set-up-the-module), including the Android and backend requirements.
+2. Keep your document selection UI. When verification reaches `SCAN_DOCUMENT`, replace manual scanner initialization, capture, and upload with [`scanDocument()`](Document-Scanning.md#run-document-scanning) or [`scanDocumentVerify()`](Document-Scanning-Verify.md#run-document-scanning). Pass the document requirements from the current process configuration and continue from `result.state`.
+3. If your app uses BlinkID with an OCR review screen, use `onDocumentScanned` to show it and return the user's decision. Do not separately call `documentsInitSDK()` or `documentsSubmit()` for a scan handled by either module.
+4. Remove the old BlinkID scanner code and direct dependency from the build variant adopting SDK-managed scanning. Do not mix App-managed BlinkID 7 with the module's BlinkID UX 8 or BlinkID Verify runtime in the same variant.
+5. On upload failure, refresh `status()` and offer a rescan if the document is still pending. Unlike an App-managed flow that retains images, `scanDocument()` and `scanDocumentVerify()` cannot retry an upload using the previous capture.
 
 ### Adopt SDK-managed presence checks (optional)
 

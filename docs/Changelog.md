@@ -6,6 +6,7 @@
 - Added an optional liveness verification module.
 - **⚠️ BREAKING**: Kotlin callers of `VerificationService.presenceCheckInit()` and `VerificationService.presenceCheckSubmit()` now require `@OptIn(WDOCustomIntegrationApi::class)`.
 - Added an optional document scanning module (`wultra-digital-onboarding-document-scanning`) backed by Microblink BlinkID.
+- Added an optional document scanning module (`wultra-digital-onboarding-document-scanning-verify`) backed by Microblink BlinkID Verify.
 - **⚠️ BREAKING**: Kotlin callers of `VerificationService.documentsInitSDK()` and `VerificationService.documentsSubmit()` now require `@OptIn(WDOCustomIntegrationApi::class)`.
 
 ## 3.2.0
