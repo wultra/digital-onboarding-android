@@ -127,7 +127,10 @@ internal class VerificationStateStore(
         val scanGeneration = snapshot.scanGeneration + if (processChanged || clearedScan) 1 else 0
         val restartGeneration = snapshot.restartGeneration + if (processChanged || clearedScan || stateChanged) 1 else 0
         val presenceCheckAttempt = if (nextStep.value == VerificationStatusNextStep.Value.PRESENCE_CHECK && process.id !in pendingRestarts) {
-            snapshot.presenceCheckAttempt?.takeUnless { processChanged || stateChanged }
+            val initializingPresence = previousProcess?.phase == VerificationPhase.PRESENCE_CHECK &&
+                previousProcess.status == IdentityVerificationStatus.NOT_INITIALIZED &&
+                process.status == IdentityVerificationStatus.IN_PROGRESS
+            snapshot.presenceCheckAttempt?.takeUnless { processChanged || (stateChanged && !initializingPresence) }
                 ?: VerificationService.PresenceCheckAttempt(process.id)
         } else {
             null

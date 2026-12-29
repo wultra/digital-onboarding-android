@@ -452,6 +452,26 @@ class VerificationStateStoreTest {
     }
 
     @Test
+    fun presenceInitializationPollKeepsCurrentAttemptButReturningToNotInitializedReplacesIt() {
+        fun applyPresenceStatus(status: IdentityVerificationStatus) {
+            val poll = checkNotNull(store.joinPoll { })
+            store.applyStatus(poll, response("process", VerificationPhase.PRESENCE_CHECK, status))
+            store.takeCallbacks(poll)
+        }
+
+        applyPresenceStatus(IdentityVerificationStatus.NOT_INITIALIZED)
+        val originalAttempt = checkNotNull(store.snapshot.presenceCheckAttempt)
+
+        applyPresenceStatus(IdentityVerificationStatus.IN_PROGRESS)
+        assertSame(originalAttempt, store.snapshot.presenceCheckAttempt)
+
+        applyPresenceStatus(IdentityVerificationStatus.NOT_INITIALIZED)
+        val replacementAttempt = checkNotNull(store.snapshot.presenceCheckAttempt)
+        assertEquals(originalAttempt.processId, replacementAttempt.processId)
+        assertTrue(originalAttempt !== replacementAttempt)
+    }
+
+    @Test
     fun pollsCannotRestorePresenceAttemptWhileRestartIsPending() {
         val presence = response("process", VerificationPhase.PRESENCE_CHECK)
         fun applyPresenceStatus() {
