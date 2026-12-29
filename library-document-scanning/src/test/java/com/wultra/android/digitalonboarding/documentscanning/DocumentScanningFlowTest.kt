@@ -14,6 +14,7 @@ import com.wultra.android.digitalonboarding.DocumentSide
 import com.wultra.android.digitalonboarding.ProcessingItem
 import com.wultra.android.digitalonboarding.ScannedDocument
 import com.wultra.android.digitalonboarding.VerificationService
+import com.wultra.android.digitalonboarding.VerificationService.ActivationMissingStatusException
 import com.wultra.android.digitalonboarding.VerificationService.DocumentScanSelection
 import com.wultra.android.digitalonboarding.VerificationStateProcessingData
 import com.wultra.android.digitalonboarding.WDODocumentScanDecision
@@ -24,6 +25,7 @@ import com.wultra.android.digitalonboarding.WDOResult
 import com.wultra.android.digitalonboarding.networking.model.ConfigurationDocument
 import com.wultra.android.digitalonboarding.networking.model.ConfigurationDocumentGroup
 import com.wultra.android.digitalonboarding.networking.model.ConfigurationDocuments
+import com.wultra.android.powerauth.networking.error.ApiError
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
@@ -45,6 +47,8 @@ class DocumentScanningFlowTest {
         var submissions = 0
         var licenseFailure: Exception? = null
         var uploadFailure: Exception? = null
+        var licenseRejection: VerificationService.Fail? = null
+        var uploadRejection: VerificationService.Fail? = null
         var pendingInit: CompletableDeferred<Unit>? = null
         var pendingSubmission: CompletableDeferred<Unit>? = null
 
@@ -64,6 +68,7 @@ class DocumentScanningFlowTest {
         override suspend fun initialize(selection: DocumentScanSelection): WDOResult<String, VerificationService.Fail> {
             pendingInit?.await()
             licenseFailure?.let { throw it }
+            licenseRejection?.let { return WDOResult.failure(it) }
             return WDOResult.success("license")
         }
 
@@ -75,6 +80,7 @@ class DocumentScanningFlowTest {
             submissions++
             pendingSubmission?.await()
             uploadFailure?.let { throw it }
+            uploadRejection?.let { return WDOResult.failure(it) }
             submitted = files
             return WDOResult.success(VerificationService.Success(VerificationStateProcessingData(ProcessingItem.DOCUMENT_UPLOAD)))
         }
@@ -198,6 +204,41 @@ class DocumentScanningFlowTest {
         backend.licenseFailure = null
         backend.uploadFailure = IllegalStateException()
         expectFailure(WDODocumentScanningException.Reason.DOCUMENT_UPLOAD_FAILED) { flow.run(null, null) }
+        assertFalse(backend.acquired)
+    }
+
+    @Test
+    fun `missing status returned from license lookup is reported as invalid state`() = runTest {
+        val missingStatus = VerificationService.Fail(ApiError(ActivationMissingStatusException))
+        val backend = Backend().apply { licenseRejection = missingStatus }
+        val statuses = mutableListOf<WDODocumentScanningStatus>()
+        val flow = DocumentScanningFlow<String>(backend) { _, _ -> error("Must not start a stale scan") }
+
+        val failure = expectFailure(WDODocumentScanningException.Reason.INVALID_STATE) {
+            flow.run(null, statuses::add)
+        }
+
+        assertSame(missingStatus, failure.originalError)
+        assertSame(failure, (statuses.last() as WDODocumentScanningStatus.Error).error)
+        assertEquals(0, backend.submissions)
+        assertFalse(backend.acquired)
+    }
+
+    @Test
+    fun `missing status returned from submission is reported as invalid state`() = runTest {
+        val missingStatus = VerificationService.Fail(ApiError(ActivationMissingStatusException))
+        val backend = Backend().apply { uploadRejection = missingStatus }
+        val statuses = mutableListOf<WDODocumentScanningStatus>()
+        val flow = DocumentScanningFlow(backend) { _, _ -> Session() }
+
+        val failure = expectFailure(WDODocumentScanningException.Reason.INVALID_STATE) {
+            flow.run(null, statuses::add)
+        }
+
+        assertSame(missingStatus, failure.originalError)
+        assertSame(failure, (statuses.last() as WDODocumentScanningStatus.Error).error)
+        assertEquals(1, backend.submissions)
+        assertNull(backend.submitted)
         assertFalse(backend.acquired)
     }
 

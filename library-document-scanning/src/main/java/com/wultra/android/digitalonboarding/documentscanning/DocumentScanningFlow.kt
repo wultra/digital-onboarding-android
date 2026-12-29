@@ -12,6 +12,7 @@ import com.wultra.android.digitalonboarding.DocumentFile
 import com.wultra.android.digitalonboarding.DocumentSide
 import com.wultra.android.digitalonboarding.VerificationService
 import com.wultra.android.digitalonboarding.VerificationService.DocumentScanSelection
+import com.wultra.android.digitalonboarding.WDOCustomIntegrationApi
 import com.wultra.android.digitalonboarding.networking.model.ConfigurationDocuments
 import com.wultra.android.digitalonboarding.WDODocumentScanDecision
 import com.wultra.android.digitalonboarding.WDODocumentScanningException
@@ -58,8 +59,14 @@ internal class DocumentScanningFlow<R>(
         onDocumentScanned: (suspend (R) -> WDODocumentScanDecision)?,
         progress: ((WDODocumentScanningStatus) -> Unit)?
     ): VerificationService.Success {
+        @OptIn(WDOCustomIntegrationApi::class)
         fun fail(reason: WDODocumentScanningException.Reason, cause: Throwable? = null): Nothing {
-            val error = WDODocumentScanningException(reason, cause)
+            val resolvedReason = if (cause is VerificationService.Fail && cause.isMissingStatus) {
+                WDODocumentScanningException.Reason.INVALID_STATE
+            } else {
+                reason
+            }
+            val error = WDODocumentScanningException(resolvedReason, cause)
             progress?.invoke(WDODocumentScanningStatus.Error(error))
             throw error
         }
