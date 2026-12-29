@@ -76,6 +76,7 @@ android {
 
 dependencies {
     api(project(":library"))
+    api("androidx.activity:activity:1.10.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("androidx.activity:activity-compose:1.10.0")
     implementation("com.microblink:blinkid-ux:8002.0.0")

@@ -21,7 +21,7 @@ Add the core SDK to your app module:
 implementation("com.wultra.android.digitalonboarding:wultra-digital-onboarding:VERSION_DEFINITION")
 ```
 
-Add the managed modules for the steps your backend uses. The choice is independent for document scanning and presence check; the backend determines which steps occur and in what order.
+Add the managed modules for the steps your backend uses. The choice is independent for document scanning and presence check. The backend determines which steps occur and in what order.
 
 ## Document scanning
 

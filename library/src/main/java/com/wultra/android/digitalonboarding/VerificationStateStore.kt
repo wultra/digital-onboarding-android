@@ -300,11 +300,14 @@ internal class VerificationStateStore(
         if (!isCurrentScan(expected)) return false
         val processId = expected.process?.id ?: return false
         writeScan(processId, process)
+        val selection = if (isDocumentScanEligible(snapshot.process)) {
+            VerificationService.DocumentScanSelection(processId, process.nextDocumentToScan())
+        } else {
+            null
+        }
         snapshot = snapshot.copy(
             scanGeneration = snapshot.scanGeneration + 1,
-            presenceCheckAttempt = null,
-            progressedPresenceCheck = null,
-            documentScan = VerificationService.DocumentScanSelection(processId, process.nextDocumentToScan()),
+            documentScan = selection,
         )
         return true
     }
@@ -338,7 +341,7 @@ internal class VerificationStateStore(
                 VerificationStateFailedData
             }
         }
-        val selection = if (state is VerificationStateScanDocumentData) {
+        val selection = if (state is VerificationStateScanDocumentData && isDocumentScanEligible(snapshot.process)) {
             val document = cached.nextDocumentToScan()
             val previous = snapshot.documentScan
             if (previous != null && previous.processId == processId &&
@@ -354,6 +357,10 @@ internal class VerificationStateStore(
         snapshot = snapshot.copy(documentScan = selection)
         return state
     }
+
+    private fun isDocumentScanEligible(process: Process?): Boolean =
+        process != null && process.id !in pendingRestarts &&
+            process.phase == VerificationPhase.DOCUMENT_UPLOAD && process.status == IdentityVerificationStatus.IN_PROGRESS
 
     fun readScan(processId: String): VerificationScanProcess? {
         val cacheData = read("wdocp_$processId") ?: return null
