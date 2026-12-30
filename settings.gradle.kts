@@ -12,3 +12,4 @@ dependencyResolutionManagement {
 }
 include(":library")
 include(":library-liveness-verification")
+include(":library-document-scanning")

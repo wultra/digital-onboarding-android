@@ -126,6 +126,13 @@ class VerificationService(
     @WDOCustomIntegrationApi
     fun integrationPresenceCheckAttempt(): PresenceCheckAttempt? = stateStore.snapshot.presenceCheckAttempt
 
+    /** Capture the current selection and pass the same instance to the scoped scanning APIs. */
+    @WDOCustomIntegrationApi
+    fun integrationDocumentScanSnapshot(): DocumentScanSelection? = stateStore.snapshot.documentScan
+
+    /** The process and next pending document at the start of a scan. */
+    class DocumentScanSelection(val processId: String, val document: ScannedDocument?)
+
     /** Acquire the exclusive guard shared by optional integration modules. */
     @WDOCustomIntegrationApi
     fun tryAcquireIntegration(): Boolean = integrationInProgress.compareAndSet(false, true)
@@ -363,24 +370,44 @@ class VerificationService(
      * @param challenge SDK generated challenge for the server
      * @param callback Callback with the token for the SDK.
      */
+    @WDOCustomIntegrationApi
     fun documentsInitSDK(challenge: String, callback: (WDOResult<String, Fail>) -> Unit) {
 
         val expected = stateStore.snapshot
         val processId = guardProcessId(callback, expected) ?: return
+        initDocumentSDK(expected, processId, challenge, callback)
+    }
 
+    /** Initialize the document SDK for the selection captured by an integration. */
+    @WDOCustomIntegrationApi
+    fun documentsInitSDKForSelection(selection: DocumentScanSelection, challenge: String, callback: (WDOResult<String, Fail>) -> Unit) {
+        stateEvents.post {
+            val expected = stateStore.snapshot
+            if (guardDocumentScanSelection(expected, selection, callback)) {
+                initDocumentSDK(expected, selection.processId, challenge, callback, selection)
+            }
+        }
+    }
+
+    private fun initDocumentSDK(
+        expected: VerificationStateStore.Snapshot,
+        processId: String,
+        challenge: String,
+        callback: (WDOResult<String, Fail>) -> Unit,
+        selection: DocumentScanSelection? = null,
+    ) {
         api.initScanSDK(
             processId,
             challenge,
             object : IApiCallResponseListener<SDKInitResponse> {
                 override fun onSuccess(result: SDKInitResponse) {
                     WDOLogger.i("documentsInitSDK success")
-                    WDOLogger.d("documentsInitSDK success token: ${result.responseObject.attributes.responseToken}")
                     markCompleted(result.responseObject.attributes.responseToken, callback)
                 }
 
                 override fun onFailure(error: ApiError) {
                     WDOLogger.e("documentsInitSDK failed : ${error.e}")
-                    markCompleted(error, callback, expected)
+                    markCompleted(error, callback, expected, selection = selection)
                 }
             },
         )
@@ -415,21 +442,61 @@ class VerificationService(
      * @param progressCallback Upload progress callback. (Not working at the moment)
      * @param callback Callback with the result.
      */
+    @WDOCustomIntegrationApi
     fun documentsSubmit(files: List<DocumentFile>, progressCallback: (Double) -> Unit, callback: (VerificationResult) -> Unit) {
         val expected = stateStore.snapshot
         val processId = guardProcessId(callback, expected) ?: return
-        val selectedFiles = files.toList()
+        enqueueDocumentSubmission(expected, processId, files, callback)
+    }
+
+    /** Submit scanned documents for the selection captured by an integration. */
+    @WDOCustomIntegrationApi
+    fun documentsSubmitForSelection(selection: DocumentScanSelection, files: List<DocumentFile>, progressCallback: (Double) -> Unit, callback: (VerificationResult) -> Unit) {
+        val expected = stateStore.snapshot
+        if (!guardDocumentScanSelection(expected, selection, callback)) return
+        enqueueDocumentSubmission(expected, selection.processId, files, callback, selection)
+    }
+
+    private fun <T> guardDocumentScanSelection(expected: VerificationStateStore.Snapshot, selection: DocumentScanSelection, callback: (WDOResult<T, Fail>) -> Unit): Boolean {
+        if (selection.document != null && expected.documentScan === selection) return true
+        WDOLogger.w("Ignoring a document scan for a selection that is no longer eligible.")
+        callback(WDOResult.failure(Fail(ApiError(ActivationMissingStatusException))))
+        return false
+    }
+
+    private fun enqueueDocumentSubmission(
+        expected: VerificationStateStore.Snapshot,
+        processId: String,
+        files: List<DocumentFile>,
+        callback: (VerificationResult) -> Unit,
+        selection: DocumentScanSelection? = null,
+    ) {
+        val selectedFiles = files.map { file ->
+            DocumentFile(
+                data = file.data.copyOf(),
+                dataSignature = file.dataSignature,
+                type = file.type,
+                side = file.side,
+                originalDocumentId = file.originalDocumentId,
+            )
+        }
         stateEvents.post {
-            if (!stateStore.isCurrentScan(expected)) {
-                WDOLogger.w("Cannot submit documents for a previous verification process.")
+            if (!stateStore.isCurrentScan(expected, selection)) {
+                WDOLogger.w("Cannot submit documents for a previous process or selection.")
                 callback(WDOResult.failure(Fail(ApiError(ActivationMissingStatusException))))
             } else {
-                submitDocuments(expected, processId, selectedFiles, callback)
+                submitDocuments(expected, processId, selectedFiles, callback, selection)
             }
         }
     }
 
-    private fun submitDocuments(expected: VerificationStateStore.Snapshot, processId: String, files: List<DocumentFile>, callback: (VerificationResult) -> Unit) {
+    private fun submitDocuments(
+        expected: VerificationStateStore.Snapshot,
+        processId: String,
+        files: List<DocumentFile>,
+        callback: (VerificationResult) -> Unit,
+        selection: DocumentScanSelection?,
+    ) {
         val resolvedFiles = stateStore.readScan(processId)?.let { cached ->
             files.map { file ->
                 if (file.originalDocumentId != null) {
@@ -464,16 +531,17 @@ class VerificationService(
                 DocumentPayloadBuilder.build(processId, resolvedFiles)
             } catch (error: Throwable) {
                 WDOLogger.e("Failed to create document payload: ${error.message}")
-                markCompleted(ApiError(error), callback, expected)
+                markCompleted(ApiError(error), callback, expected, selection = selection)
                 return@execute
             }
             stateEvents.post {
-                if (!stateStore.isCurrentScan(expected)) {
-                    WDOLogger.w("Cannot submit encoded documents for a previous verification process.")
+                if (!stateStore.isCurrentScan(expected, selection)) {
+                    WDOLogger.w("Cannot submit encoded documents for a previous process or selection.")
                     callback(WDOResult.failure(Fail(ApiError(ActivationMissingStatusException))))
                     return@post
                 }
                 try {
+                    if (selection != null) stateStore.beginDocumentScanUpload()
                     api.submitDocuments(
                         requestData,
                         object : IApiCallResponseListener<DocumentSubmitResponse> {
@@ -484,18 +552,19 @@ class VerificationService(
                                     VerificationStateProcessingData(ProcessingItem.DOCUMENT_UPLOAD),
                                     callback,
                                     requireCurrentScan = true,
+                                    selection = selection,
                                 )
                             }
 
                             override fun onFailure(error: ApiError) {
                                 WDOLogger.e("documentsSubmit failed : ${error.e}")
-                                markCompleted(error, callback, expected)
+                                markCompleted(error, callback, expected, selection = selection)
                             }
                         }
                     )
                 } catch (error: Exception) {
                     WDOLogger.e("Failed to submit documents: ${error.message}")
-                    markCompleted(ApiError(error), callback, expected)
+                    markCompleted(ApiError(error), callback, expected, selection = selection)
                 }
             }
         }
@@ -1066,7 +1135,10 @@ class VerificationService(
     private fun finishPoll(poll: VerificationStateStore.Poll, result: VerificationStatusResult) {
         val callbacks = stateStore.takeCallbacks(poll)
         if (callbacks.isEmpty()) return
-        result.onSuccess { listener?.verificationStatusChanged(this, it.state) }
+        result.onSuccess {
+            stateStore.recordDocumentScanProgress(it.state)
+            listener?.verificationStatusChanged(this, it.state)
+        }
             .onFailure { failure -> failure.state?.let { listener?.verificationStatusChanged(this, it) } }
         callbacks.forEach { it(result) }
     }
@@ -1093,7 +1165,7 @@ class VerificationService(
                 val current = stateStore.canPublishPollFailure(poll, expected)
                 if (current) {
                     failure.state?.let {
-                        stateStore.clearPresenceEligibility()
+                        stateStore.clearIntegrationEligibility()
                         listener?.verificationStatusChanged(this, it)
                     }
                 }
@@ -1125,7 +1197,7 @@ class VerificationService(
                 val publishState = current && stateStore.canPublishFailureState(expected)
                 if (publishState) {
                     resolvedFailure.state?.let {
-                        stateStore.clearPresenceEligibility()
+                        stateStore.clearIntegrationEligibility()
                         stateStore.refreshPoll()?.let(::fetchStatus)
                         listener?.verificationStatusChanged(this, it)
                     }
@@ -1148,8 +1220,16 @@ class VerificationService(
         requireCurrentScan: Boolean = clearScan,
         nextStatus: IdentityVerificationStatus? = null,
         nextPhase: VerificationPhase? = null,
+        selection: DocumentScanSelection? = null,
     ) {
         stateEvents.post {
+            if (selection != null && !stateStore.isCurrentScan(expected, selection)) {
+                stateStore.takeDocumentScanProgress(selection)?.let { currentState ->
+                    markCompleted(Success(currentState), callback)
+                    return@post
+                }
+            }
+            if (!guardScanCompletion(expected, selection, callback)) return@post
             if (stateStore.advance(expected, clearScan, requireCurrentScan = requireCurrentScan, nextStatus = nextStatus, nextPhase = nextPhase)) {
                 stateStore.refreshPoll()?.let(::fetchStatus)
                 markCompleted(state, callback)
@@ -1165,17 +1245,30 @@ class VerificationService(
         }
     }
 
+    private fun <T> guardScanCompletion(
+        expected: VerificationStateStore.Snapshot,
+        selection: DocumentScanSelection?,
+        callback: (WDOResult<T, Fail>) -> Unit,
+    ): Boolean {
+        if (selection == null || stateStore.isCurrentScan(expected, selection)) return true
+        WDOLogger.w("Ignoring completion for a previous document scan selection.")
+        callback(WDOResult.failure(Fail(ApiError(ActivationMissingStatusException))))
+        return false
+    }
+
     private fun <T>markCompleted(
         error: ApiError,
         callback: (WDOResult<T, Fail>) -> Unit,
         expected: VerificationStateStore.Snapshot,
         presenceCheckAttempt: PresenceCheckAttempt? = null,
+        selection: DocumentScanSelection? = null,
     ) {
+        fun guardRequest(): Boolean =
+            guardScanCompletion(expected, selection, callback) &&
+                (presenceCheckAttempt == null || guardPresenceCheckAttempt(stateStore.snapshot, presenceCheckAttempt, callback))
+
         stateEvents.post {
-            val current = stateStore.snapshot
-            if (presenceCheckAttempt != null && !guardPresenceCheckAttempt(current, presenceCheckAttempt, callback)) {
-                return@post
-            }
+            if (!guardRequest()) return@post
             if (!stateStore.isCurrent(expected)) {
                 WDOLogger.d("Ignoring state changes from an error for a previous verification process.")
                 callback(WDOResult.failure(Fail(ApiError(ActivationMissingStatusException))))
@@ -1183,10 +1276,7 @@ class VerificationService(
             }
             resolveFailure(error) { failure, inactiveActivation ->
                 stateEvents.post {
-                    if (inactiveActivation != null ||
-                        presenceCheckAttempt == null ||
-                        guardPresenceCheckAttempt(stateStore.snapshot, presenceCheckAttempt, callback)
-                    ) {
+                    if (inactiveActivation != null || guardRequest()) {
                         deliverFailure(expected, failure, callback, inactiveActivation)
                     }
                 }
@@ -1249,7 +1339,7 @@ class VerificationService(
         val publishState = stateStore.canPublishFailureState(expected)
         if (publishState) {
             failure.state?.let {
-                stateStore.clearPresenceEligibility()
+                stateStore.clearIntegrationEligibility()
                 stateStore.refreshPoll()?.let(::fetchStatus)
                 listener?.verificationStatusChanged(this, it)
             }

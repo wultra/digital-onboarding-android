@@ -25,9 +25,10 @@ Elevate your standard device activation, user login, and request signing scenari
 ### Minimal requirements
 
 - **Core SDK:** Android 9+ (API 28).
+- **SDK-managed document scanning:** Android 9+ (API 28).
 - **SDK-managed presence check:** Android 10+ (API 29).
 
-See [SDK Integration](docs/SDK-Integration.md) for Gradle setup. If your app [manages capture directly](docs/App-Managed-Presence-Check.md), check your provider's Android requirements as well.
+See [SDK Integration](docs/SDK-Integration.md) for Gradle setup. Existing app-managed integrations must also meet their provider's Android requirements.
 
 ### Other resources
 
@@ -45,9 +46,7 @@ Given the unique characteristics of each customer system, the utilization of thi
 
 ## Document OCR and face verification
 
-Use the [SDK-managed presence check](docs/Presence-Check.md) for liveness verification.
-
-Document scanning solutions include Innovatrics and ZenID.
+Use [SDK-managed document scanning](docs/Document-Scanning.md) for document capture and OCR, and the [SDK-managed presence check](docs/Presence-Check.md) for liveness verification.
 
 Our dedicated technical and sales representatives are available to guide you in selecting the optimal solution that aligns perfectly with your needs.
 

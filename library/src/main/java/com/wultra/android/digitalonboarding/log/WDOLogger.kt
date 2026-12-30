@@ -1,6 +1,7 @@
 package com.wultra.android.digitalonboarding.log
 
 import android.util.Log
+import com.wultra.android.digitalonboarding.WDOCustomIntegrationApi
 import com.wultra.android.powerauth.networking.error.ApiError
 
 /**
@@ -58,6 +59,12 @@ class WDOLogger {
 
         internal fun w(fn: () -> String) {
             log(fn, VerboseLevel.WARNING, Log::w, logListener?.let { it::warning })
+        }
+
+        /** Report a warning from an optional WDO integration. Do not include sensitive data. */
+        @WDOCustomIntegrationApi
+        fun integrationWarning(message: String) {
+            w(message)
         }
 
         internal fun i(message: String) {
