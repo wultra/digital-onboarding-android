@@ -21,6 +21,7 @@ package com.wultra.android.digitalonboarding
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import androidx.annotation.MainThread
 import com.wultra.android.digitalonboarding.VerificationStatusNextStep.Value
 import com.wultra.android.digitalonboarding.log.WDOLogger
 import com.wultra.android.digitalonboarding.networking.model.ConsentApproveResponse
@@ -58,6 +59,7 @@ import io.getlime.security.powerauth.sdk.PowerAuthPasswordChangeData
 import io.getlime.security.powerauth.sdk.PowerAuthSDK
 import okhttp3.OkHttpClient
 import java.util.concurrent.ForkJoinPool
+import java.util.concurrent.atomic.AtomicBoolean
 
 typealias VerificationResult = WDOResult<VerificationService.Success, VerificationService.Fail>
 typealias VerificationStatusResult = WDOResult<VerificationService.StatusResult, VerificationService.Fail>
@@ -108,8 +110,32 @@ class VerificationService(
 
     /** PRIVATE PROPERTIES & CLASSES */
 
+    private val integrationInProgress = AtomicBoolean(false)
     internal val processId: String?
         get() = stateStore.snapshot.process?.id
+
+    /** Application context for optional integration modules. */
+    @WDOCustomIntegrationApi
+    val integrationAppContext: Context
+        get() = appContext.applicationContext
+
+    /** Opaque handle for a presence-check attempt, scoped to this service. */
+    class PresenceCheckAttempt internal constructor(internal val processId: String)
+
+    /** The currently eligible attempt, or null until the server reports `PRESENCE_CHECK`. */
+    @WDOCustomIntegrationApi
+    fun integrationPresenceCheckAttempt(): PresenceCheckAttempt? = stateStore.snapshot.presenceCheckAttempt
+
+    /** Acquire the exclusive guard shared by optional integration modules. */
+    @WDOCustomIntegrationApi
+    fun tryAcquireIntegration(): Boolean = integrationInProgress.compareAndSet(false, true)
+
+    /** Release the exclusive guard acquired by this service. */
+    @WDOCustomIntegrationApi
+    fun releaseIntegration() {
+        check(integrationInProgress.compareAndSet(true, false)) { "No integration is in progress." }
+    }
+
     internal val api = CustomerVerificationApi(identityServerUrl, okHttpClient, powerAuthSDK, appContext)
     private val onboardingApi = CustomerOnboardingApi(identityServerUrl, okHttpClient, powerAuthSDK, appContext)
     private val storage = Storage(appContext, "wdo-verif-encrypted")
@@ -160,28 +186,34 @@ class VerificationService(
         val response = result.responseObject
         val serverData = ProcessServerData(processId, response.processType)
         WDOLogger.i("Response status: ${response.status.name}:${response.phase?.name}. NextStep: ${nextStep.value.name}")
-        val state = when (nextStep.value) {
-            Value.INTRO -> VerificationStateIntroData(nextStep.consentRequired)
-            Value.DOCUMENT_SCAN -> {
-                api.documentsStatus(
-                    processId,
-                    object : IApiCallResponseListener<DocumentsStatusResponse> {
-                        override fun onSuccess(result: DocumentsStatusResponse) {
-                            stateEvents.post {
-                                val state = stateStore.applyDocuments(poll, processId, result.responseObject.documents)
-                                    ?: return@post
-                                finishPoll(poll, WDOResult.success(StatusResult(state, serverData)))
-                            }
-                        }
-
-                        override fun onFailure(error: ApiError) {
-                            WDOLogger.e("Document status failed : ${error.e}")
-                            stateEvents.post { failPoll(poll, error) }
+        if (nextStep.value == Value.DOCUMENT_SCAN) {
+            api.documentsStatus(
+                processId,
+                object : IApiCallResponseListener<DocumentsStatusResponse> {
+                    override fun onSuccess(result: DocumentsStatusResponse) {
+                        stateEvents.post {
+                            val state = stateStore.applyDocuments(poll, processId, result.responseObject.documents)
+                                ?: return@post
+                            finishPoll(poll, WDOResult.success(StatusResult(state, serverData)))
                         }
                     }
-                )
-                return
-            }
+
+                    override fun onFailure(error: ApiError) {
+                        WDOLogger.e("Document status failed : ${error.e}")
+                        stateEvents.post { failPoll(poll, error) }
+                    }
+                }
+            )
+            return
+        }
+        val state = stateFromStatus(nextStep, response.rejectReason)
+        finishPoll(poll, WDOResult.success(StatusResult(state, serverData)))
+    }
+
+    private fun stateFromStatus(nextStep: VerificationStatusNextStep, rejectReason: String?): VerificationStateData =
+        when (nextStep.value) {
+            Value.INTRO -> VerificationStateIntroData(nextStep.consentRequired)
+            Value.DOCUMENT_SCAN -> error("Document scan state requires document status.")
             Value.PRESENCE_CHECK -> VerificationStatePresenceCheckData
             Value.STATUS_CHECK -> VerificationStateProcessingData(
                 ProcessingItem.from(nextStep.statusCheckReason ?: VerificationStatusNextStep.StatusCheckReason.UNKNOWN)
@@ -189,11 +221,9 @@ class VerificationService(
             Value.OTP -> VerificationStateOtpData(remainingAttempts = null)
             Value.ACTIVATION_FINISH -> VerificationStateActivationFinishData
             Value.FAILED -> VerificationStateFailedData
-            Value.REJECTED -> VerificationStateEndstateData(EndstateReason.REJECTED, response.rejectReason)
+            Value.REJECTED -> VerificationStateEndstateData(EndstateReason.REJECTED, rejectReason)
             Value.SUCCESS -> VerificationStateSuccessData
         }
-        finishPoll(poll, WDOResult.success(StatusResult(state, serverData)))
-    }
 
     /**
      * Starts a Re-KYC (re-verification) process for an already active PowerAuth instance.
@@ -476,23 +506,40 @@ class VerificationService(
      *
      * @param callback Callback with the result.
      */
+    @WDOCustomIntegrationApi
     fun presenceCheckInit(callback: (WDOResult<Map<String, Any>, Fail>) -> Unit) {
 
         val expected = stateStore.snapshot
         val processId = guardProcessId(callback, expected) ?: return
+        initPresenceCheck(expected, processId, callback)
+    }
 
+    /** Initialize presence checking for the attempt captured by an integration. */
+    @MainThread
+    @WDOCustomIntegrationApi
+    fun presenceCheckInitForAttempt(attempt: PresenceCheckAttempt, callback: (WDOResult<Map<String, Any>, Fail>) -> Unit) {
+        val expected = stateStore.snapshot
+        if (!guardPresenceCheckAttempt(expected, attempt, callback)) return
+        initPresenceCheck(expected, attempt.processId, callback, attempt)
+    }
+
+    private fun initPresenceCheck(
+        expected: VerificationStateStore.Snapshot,
+        processId: String,
+        callback: (WDOResult<Map<String, Any>, Fail>) -> Unit,
+        attempt: PresenceCheckAttempt? = null,
+    ) {
         api.presenceCheckInit(
             processId,
             object : IApiCallResponseListener<PresenceCheckResponse> {
                 override fun onSuccess(result: PresenceCheckResponse) {
-                    WDOLogger.e("presenceCheckInit success")
-                    WDOLogger.e("presenceCheckInit success with: ${result.responseObject.attributes}")
+                    WDOLogger.i("presenceCheckInit success")
                     markCompleted(result.responseObject.attributes, callback)
                 }
 
                 override fun onFailure(error: ApiError) {
                     WDOLogger.e("presenceCheckInit failed : ${error.e}")
-                    markCompleted(error, callback, expected)
+                    markCompleted(error, callback, expected, attempt)
                 }
             }
         )
@@ -503,29 +550,72 @@ class VerificationService(
      *
      * @param callback Callback with the result.
      */
+    @WDOCustomIntegrationApi
     fun presenceCheckSubmit(callback: (VerificationResult) -> Unit) {
 
         val expected = stateStore.snapshot
         val processId = guardProcessId(callback, expected) ?: return
+        submitPresenceCheck(expected, processId, callback)
+    }
 
+    /** Submit presence checking for the attempt captured by an integration. */
+    @MainThread
+    @WDOCustomIntegrationApi
+    fun presenceCheckSubmitForAttempt(attempt: PresenceCheckAttempt, callback: (VerificationResult) -> Unit) {
+        val expected = stateStore.snapshot
+        if (!guardPresenceCheckAttempt(expected, attempt, callback)) return
+        submitPresenceCheck(expected, attempt.processId, callback, attempt)
+    }
+
+    private fun submitPresenceCheck(
+        expected: VerificationStateStore.Snapshot,
+        processId: String,
+        callback: (VerificationResult) -> Unit,
+        attempt: PresenceCheckAttempt? = null,
+    ) {
         api.presenceCheckSubmit(
             processId,
             object : IApiCallResponseListener<StatusResponse> {
                 override fun onSuccess(result: StatusResponse) {
                     WDOLogger.i("presenceCheckSubmit success")
-                    completeTransition(
-                        expected,
-                        VerificationStateProcessingData(ProcessingItem.VERIFYING_PRESENCE),
-                        callback
-                    )
+                    val state = VerificationStateProcessingData(ProcessingItem.VERIFYING_PRESENCE)
+                    if (attempt == null) {
+                        completeTransition(expected, state, callback)
+                    } else {
+                        stateEvents.post {
+                            if (stateStore.completePresenceCheck(attempt)) {
+                                stateStore.refreshPoll()?.let(::fetchStatus)
+                                markCompleted(state, callback)
+                            } else {
+                                val progression = stateStore.takeProgressedPresenceCheck(attempt)
+                                if (progression != null) {
+                                    val currentState = stateFromStatus(progression.nextStep, progression.rejectReason)
+                                    markCompleted(Success(currentState), callback)
+                                    return@post
+                                }
+                                rejectStalePresenceCheck(callback)
+                            }
+                        }
+                    }
                 }
 
                 override fun onFailure(error: ApiError) {
                     WDOLogger.e("presenceCheckSubmit failed : ${error.e}")
-                    markCompleted(error, callback, expected)
+                    markCompleted(error, callback, expected, attempt)
                 }
             }
         )
+    }
+
+    private fun <T> guardPresenceCheckAttempt(expected: VerificationStateStore.Snapshot, attempt: PresenceCheckAttempt, callback: (WDOResult<T, Fail>) -> Unit): Boolean {
+        if (expected.presenceCheckAttempt === attempt) return true
+        rejectStalePresenceCheck(callback)
+        return false
+    }
+
+    private fun <T> rejectStalePresenceCheck(callback: (WDOResult<T, Fail>) -> Unit) {
+        WDOLogger.w("Ignoring a presence check from an attempt that is no longer current.")
+        callback(WDOResult.failure(Fail(ApiError(ActivationMissingStatusException))))
     }
 
     /**
@@ -534,34 +624,56 @@ class VerificationService(
      * @param callback Callback with the result.
      */
     fun restartVerification(callback: (VerificationResult) -> Unit) {
-
         val expected = stateStore.snapshot
         val processId = guardProcessId(callback, expected) ?: return
+        if (Looper.myLooper() == stateEvents.looper) {
+            restartVerification(expected, processId, callback)
+        } else {
+            stateEvents.post { restartVerification(expected, processId, callback) }
+        }
+    }
 
-        api.cleanup(
-            processId,
-            object : IApiCallResponseListener<StatusResponse> {
-                override fun onSuccess(result: StatusResponse) {
-                    WDOLogger.i("restartVerification success")
-                    stateEvents.post {
-                        if (stateStore.advance(expected, clearScan = true) || stateStore.isCurrent(expected)) {
-                            refreshStatus { result ->
-                                result.onSuccess { callback(WDOResult.success(Success(it.state))) }
-                                    .onFailure { callback(WDOResult.failure(it)) }
+    private fun restartVerification(expected: VerificationStateStore.Snapshot, processId: String, callback: (VerificationResult) -> Unit) {
+        if (!stateStore.isCurrent(expected)) {
+            WDOLogger.w("Ignoring restart for a previous verification process.")
+            callback(WDOResult.failure(Fail(ApiError(ActivationMissingStatusException))))
+            return
+        }
+        stateStore.beginRestart(processId)
+        var dispatched = false
+        try {
+            api.cleanup(
+                processId,
+                object : IApiCallResponseListener<StatusResponse> {
+                    override fun onSuccess(result: StatusResponse) {
+                        WDOLogger.i("restartVerification success")
+                        stateEvents.post {
+                            stateStore.endRestart(processId)
+                            if (stateStore.advance(expected, clearScan = true) || stateStore.isCurrent(expected)) {
+                                refreshStatus { result ->
+                                    result.onSuccess { callback(WDOResult.success(Success(it.state))) }
+                                        .onFailure { callback(WDOResult.failure(it)) }
+                                }
+                            } else {
+                                WDOLogger.w("Ignoring restart completion for a previous verification process.")
+                                callback(WDOResult.failure(Fail(ApiError(ActivationMissingStatusException))))
                             }
-                        } else {
-                            WDOLogger.w("Ignoring restart completion for a previous verification process.")
-                            callback(WDOResult.failure(Fail(ApiError(ActivationMissingStatusException))))
+                        }
+                    }
+
+                    override fun onFailure(error: ApiError) {
+                        WDOLogger.e("restartVerification failed : ${error.e}")
+                        stateEvents.post {
+                            stateStore.endRestart(processId)
+                            markCompleted(error, callback, expected)
                         }
                     }
                 }
-
-                override fun onFailure(error: ApiError) {
-                    WDOLogger.e("restartVerification failed : ${error.e}")
-                    markCompleted(error, callback, expected)
-                }
-            }
-        )
+            )
+            dispatched = true
+        } finally {
+            if (!dispatched) stateStore.endRestart(processId)
+        }
     }
 
     /**
@@ -878,6 +990,10 @@ class VerificationService(
          */
         constructor(reason: ApiError): this(reason, stateFor(reason))
 
+        /** The operation no longer has current verification status. */
+        @WDOCustomIntegrationApi
+        val isMissingStatus: Boolean get() = reason.e === ActivationMissingStatusException
+
         internal fun withoutState(): Fail = if (state == null) this else Fail(reason, null)
 
         private companion object {
@@ -976,7 +1092,10 @@ class VerificationService(
                 }
                 val current = stateStore.canPublishPollFailure(poll, expected)
                 if (current) {
-                    failure.state?.let { listener?.verificationStatusChanged(this, it) }
+                    failure.state?.let {
+                        stateStore.clearPresenceEligibility()
+                        listener?.verificationStatusChanged(this, it)
+                    }
                 }
                 val result: VerificationStatusResult = WDOResult.failure(if (current) failure else Fail(error, state = null))
                 callbacks.forEach { it(result) }
@@ -1006,6 +1125,7 @@ class VerificationService(
                 val publishState = current && stateStore.canPublishFailureState(expected)
                 if (publishState) {
                     resolvedFailure.state?.let {
+                        stateStore.clearPresenceEligibility()
                         stateStore.refreshPoll()?.let(::fetchStatus)
                         listener?.verificationStatusChanged(this, it)
                     }
@@ -1045,8 +1165,17 @@ class VerificationService(
         }
     }
 
-    private fun <T>markCompleted(error: ApiError, callback: (WDOResult<T, Fail>) -> Unit, expected: VerificationStateStore.Snapshot) {
+    private fun <T>markCompleted(
+        error: ApiError,
+        callback: (WDOResult<T, Fail>) -> Unit,
+        expected: VerificationStateStore.Snapshot,
+        presenceCheckAttempt: PresenceCheckAttempt? = null,
+    ) {
         stateEvents.post {
+            val current = stateStore.snapshot
+            if (presenceCheckAttempt != null && !guardPresenceCheckAttempt(current, presenceCheckAttempt, callback)) {
+                return@post
+            }
             if (!stateStore.isCurrent(expected)) {
                 WDOLogger.d("Ignoring state changes from an error for a previous verification process.")
                 callback(WDOResult.failure(Fail(ApiError(ActivationMissingStatusException))))
@@ -1054,7 +1183,12 @@ class VerificationService(
             }
             resolveFailure(error) { failure, inactiveActivation ->
                 stateEvents.post {
-                    deliverFailure(expected, failure, callback, inactiveActivation)
+                    if (inactiveActivation != null ||
+                        presenceCheckAttempt == null ||
+                        guardPresenceCheckAttempt(stateStore.snapshot, presenceCheckAttempt, callback)
+                    ) {
+                        deliverFailure(expected, failure, callback, inactiveActivation)
+                    }
                 }
             }
         }
@@ -1115,6 +1249,7 @@ class VerificationService(
         val publishState = stateStore.canPublishFailureState(expected)
         if (publishState) {
             failure.state?.let {
+                stateStore.clearPresenceEligibility()
                 stateStore.refreshPoll()?.let(::fetchStatus)
                 listener?.verificationStatusChanged(this, it)
             }

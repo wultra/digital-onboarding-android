@@ -14,7 +14,7 @@ CONFIG_FILE_PATH="library/src/androidTest/assets/config.json"
 print_usage() {
     echo "Usage: sh scripts/test.sh -type <unit|android> [-config '<json>']"
     echo ""
-    echo "  -type     unit    Runs JVM unit tests (:library:testDebugUnitTest)"
+    echo "  -type     unit    Runs JVM unit tests in all modules (testDebugUnitTest)"
     echo "            android Runs Android instrumentation tests (:library:connectedDebugAndroidTest)"
     echo "  -config   Optional JSON content that will be written to"
     echo "            ${CONFIG_FILE_PATH}"
@@ -148,7 +148,7 @@ verify_android_instrumentation_results() {
 }
 
 run_unit_tests() {
-    ./gradlew :library:testDebugUnitTest
+    ./gradlew testDebugUnitTest
 }
 
 run_android_tests() {

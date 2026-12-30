@@ -25,11 +25,11 @@ pushd "${SRC_ROOT}" # move to the repo root
 
 TARGET_REPO=$1 # assume first argument is the target repository
 
-source "library/gradle.properties" # load project properties to get version and artifact id
+source "library/gradle.properties" # load the SDK version
 
 # print info about what is going to be published for better visibility
 echo -e "\n|----------------------------------------------------------"
-echo "| Publishing $ARTIFACT_ID to $TARGET_REPO repository"
+echo "| Publishing SDK artifacts to $TARGET_REPO repository"
 echo "| Version: $VERSION_NAME"
 echo -e "|----------------------------------------------------------\n"
 

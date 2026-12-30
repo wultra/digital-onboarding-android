@@ -23,6 +23,9 @@ plugins {
     id("org.jetbrains.dokka")
 }
 
+group = property("GROUP_ID") as String
+version = property("VERSION_NAME") as String
+
 apply<com.wultra.plugin.WultraAndroidReleasePlugin>()
 
 android {

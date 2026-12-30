@@ -4,6 +4,11 @@ dependencyResolutionManagement {
         google()
         mavenLocal()
         mavenCentral()
+        maven {
+            url = uri("https://raw.githubusercontent.com/iProov/android/master/maven/")
+            content { includeModule("com.iproov.sdk", "iproov") }
+        }
     }
 }
 include(":library")
+include(":library-liveness-verification")

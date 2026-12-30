@@ -42,6 +42,14 @@ internal class VerificationStateStore(
         val restartGeneration: Long = 0,
         val process: Process? = null,
         val activationGeneration: Long = 0,
+        val presenceCheckAttempt: VerificationService.PresenceCheckAttempt? = null,
+        val progressedPresenceCheck: ProgressedPresenceCheck? = null,
+    )
+
+    data class ProgressedPresenceCheck(
+        val attempt: VerificationService.PresenceCheckAttempt,
+        val nextStep: VerificationStatusNextStep,
+        val rejectReason: String?,
     )
 
     class Poll(val revision: Long)
@@ -55,6 +63,7 @@ internal class VerificationStateStore(
     private var poll: Poll? = null
     private var pollRevision = 0L
     private var reVerificationRequestId = 0L
+    private val pendingRestarts = mutableMapOf<String, Int>()
     private val callbacks = mutableListOf<(VerificationStatusResult) -> Unit>()
 
     fun joinPoll(callback: (VerificationStatusResult) -> Unit): Poll? {
@@ -124,13 +133,41 @@ internal class VerificationStateStore(
         val generation = snapshot.generation + if (processChanged) 1 else 0
         val scanGeneration = snapshot.scanGeneration + if (processChanged || clearedScan) 1 else 0
         val restartGeneration = snapshot.restartGeneration + if (processChanged || clearedScan || stateChanged) 1 else 0
+        val presenceCheckAttempt = if (nextStep.value == VerificationStatusNextStep.Value.PRESENCE_CHECK && process.id !in pendingRestarts) {
+            val initializingPresence = previousProcess?.phase == VerificationPhase.PRESENCE_CHECK &&
+                previousProcess.status == IdentityVerificationStatus.NOT_INITIALIZED &&
+                process.status == IdentityVerificationStatus.IN_PROGRESS
+            snapshot.presenceCheckAttempt?.takeUnless { processChanged || (stateChanged && !initializingPresence) }
+                ?: VerificationService.PresenceCheckAttempt(process.id)
+        } else {
+            null
+        }
+        val progressedPresenceCheck = if (!processChanged && process.id !in pendingRestarts && response.isAfterPresenceCapture()) {
+            (snapshot.presenceCheckAttempt ?: snapshot.progressedPresenceCheck?.attempt)?.let {
+                ProgressedPresenceCheck(it, nextStep, response.rejectReason)
+            }
+        } else {
+            null
+        }
         snapshot = snapshot.copy(
             generation = generation,
             scanGeneration = scanGeneration,
             restartGeneration = restartGeneration,
             process = process,
+            presenceCheckAttempt = presenceCheckAttempt,
+            progressedPresenceCheck = progressedPresenceCheck,
         )
         return nextStep
+    }
+
+    fun beginRestart(processId: String) {
+        pendingRestarts[processId] = (pendingRestarts[processId] ?: 0) + 1
+        clearPresenceEligibility()
+    }
+
+    fun endRestart(processId: String) {
+        val remaining = checkNotNull(pendingRestarts[processId]) - 1
+        if (remaining == 0) pendingRestarts.remove(processId) else pendingRestarts[processId] = remaining
     }
 
     fun beginReVerification(): ReVerificationRequest =
@@ -149,7 +186,11 @@ internal class VerificationStateStore(
                 scanGeneration = snapshot.scanGeneration + 1,
                 restartGeneration = snapshot.restartGeneration + 1,
                 process = null,
+                presenceCheckAttempt = null,
+                progressedPresenceCheck = null,
             )
+        } else {
+            clearPresenceEligibility()
         }
         return true
     }
@@ -188,10 +229,44 @@ internal class VerificationStateStore(
                     scanGeneration = snapshot.scanGeneration + if (clearScan) 1 else 0,
                     restartGeneration = snapshot.restartGeneration + 1,
                     process = updatedProcess,
+                    presenceCheckAttempt = null,
+                    progressedPresenceCheck = null,
                 )
+            } else {
+                clearPresenceEligibility()
             }
         }
         return true
+    }
+
+    fun clearPresenceEligibility() {
+        if (snapshot.presenceCheckAttempt != null || snapshot.progressedPresenceCheck != null) {
+            snapshot = snapshot.copy(presenceCheckAttempt = null, progressedPresenceCheck = null)
+        }
+    }
+
+    fun completePresenceCheck(attempt: VerificationService.PresenceCheckAttempt): Boolean {
+        if (snapshot.presenceCheckAttempt !== attempt) return false
+        clearPresenceEligibility()
+        return true
+    }
+
+    fun takeProgressedPresenceCheck(attempt: VerificationService.PresenceCheckAttempt): ProgressedPresenceCheck? {
+        val progression = snapshot.progressedPresenceCheck?.takeIf { it.attempt === attempt } ?: return null
+        clearPresenceEligibility()
+        return progression
+    }
+
+    private fun VerificationStatusResponseData.isAfterPresenceCapture(): Boolean = when (phase) {
+        VerificationPhase.PRESENCE_CHECK ->
+            status == IdentityVerificationStatus.VERIFICATION_PENDING ||
+                status == IdentityVerificationStatus.FAILED || status == IdentityVerificationStatus.REJECTED
+        VerificationPhase.DOCUMENT_VERIFICATION_FINAL,
+        VerificationPhase.OTP_VERIFICATION,
+        VerificationPhase.ONBOARDING_APPROVAL,
+        VerificationPhase.ACTIVATION_FINISH,
+        VerificationPhase.COMPLETED -> true
+        else -> false
     }
 
     fun retireProcess(expected: Snapshot): Boolean {
@@ -211,7 +286,11 @@ internal class VerificationStateStore(
         if (!isCurrentScan(expected)) return false
         val processId = expected.process?.id ?: return false
         writeScan(processId, process)
-        snapshot = snapshot.copy(scanGeneration = snapshot.scanGeneration + 1)
+        snapshot = snapshot.copy(
+            scanGeneration = snapshot.scanGeneration + 1,
+            presenceCheckAttempt = null,
+            progressedPresenceCheck = null,
+        )
         return true
     }
 

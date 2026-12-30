@@ -34,6 +34,7 @@ import okhttp3.Response
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -430,6 +431,121 @@ class VerificationStateStoreTest {
         assertNull(supersededFail.state)
         assertEquals(error, supersededFail.reason)
         assertNull(VerificationService.Fail(error, state = null).state)
+    }
+
+    @Test
+    fun latePollCannotRestorePresenceEligibilityAfterRestart() {
+        val oldPoll = checkNotNull(store.joinPoll { })
+        val presence = response("process", VerificationPhase.PRESENCE_CHECK)
+        store.applyStatus(oldPoll, presence)
+        val originalAttempt = checkNotNull(store.snapshot.presenceCheckAttempt)
+
+        assertTrue(store.advance(store.snapshot, clearScan = true))
+        val replacement = checkNotNull(store.refreshPoll())
+        assertNull(store.applyStatus(oldPoll, presence))
+        assertNull(store.snapshot.presenceCheckAttempt)
+
+        store.applyStatus(replacement, presence)
+        val replacementAttempt = checkNotNull(store.snapshot.presenceCheckAttempt)
+        assertEquals(originalAttempt.processId, replacementAttempt.processId)
+        assertTrue(originalAttempt !== replacementAttempt)
+    }
+
+    @Test
+    fun presenceInitializationPollKeepsCurrentAttemptButReturningToNotInitializedReplacesIt() {
+        fun applyPresenceStatus(status: IdentityVerificationStatus) {
+            val poll = checkNotNull(store.joinPoll { })
+            store.applyStatus(poll, response("process", VerificationPhase.PRESENCE_CHECK, status))
+            store.takeCallbacks(poll)
+        }
+
+        applyPresenceStatus(IdentityVerificationStatus.NOT_INITIALIZED)
+        val originalAttempt = checkNotNull(store.snapshot.presenceCheckAttempt)
+
+        applyPresenceStatus(IdentityVerificationStatus.IN_PROGRESS)
+        assertSame(originalAttempt, store.snapshot.presenceCheckAttempt)
+
+        applyPresenceStatus(IdentityVerificationStatus.NOT_INITIALIZED)
+        val replacementAttempt = checkNotNull(store.snapshot.presenceCheckAttempt)
+        assertEquals(originalAttempt.processId, replacementAttempt.processId)
+        assertTrue(originalAttempt !== replacementAttempt)
+    }
+
+    @Test
+    fun latePresenceCompletionCannotConsumeAnAttemptDuringOrAfterRestart() {
+        fun applyPresenceStatus(status: IdentityVerificationStatus) {
+            val poll = checkNotNull(store.joinPoll { })
+            store.applyStatus(poll, response("process", VerificationPhase.PRESENCE_CHECK, status))
+            store.takeCallbacks(poll)
+        }
+
+        for (status in listOf(IdentityVerificationStatus.IN_PROGRESS, IdentityVerificationStatus.VERIFICATION_PENDING)) {
+            applyPresenceStatus(IdentityVerificationStatus.NOT_INITIALIZED)
+            val originalAttempt = checkNotNull(store.snapshot.presenceCheckAttempt)
+            applyPresenceStatus(status)
+            store.beginRestart("process")
+            assertFalse(store.completePresenceCheck(originalAttempt))
+            assertNull(store.takeProgressedPresenceCheck(originalAttempt))
+
+            store.endRestart("process")
+            applyPresenceStatus(IdentityVerificationStatus.IN_PROGRESS)
+            val replacementAttempt = checkNotNull(store.snapshot.presenceCheckAttempt)
+            assertEquals(originalAttempt.processId, replacementAttempt.processId)
+            assertFalse(store.completePresenceCheck(originalAttempt))
+            assertSame(replacementAttempt, store.snapshot.presenceCheckAttempt)
+            assertTrue(store.completePresenceCheck(replacementAttempt))
+            assertNull(store.snapshot.presenceCheckAttempt)
+        }
+    }
+
+    @Test
+    fun latePresenceCompletionReturnsLatestProgressWithoutRestoringCaptureEligibility() {
+        fun applyStatus(phase: VerificationPhase, status: IdentityVerificationStatus) {
+            val poll = checkNotNull(store.joinPoll { })
+            store.applyStatus(poll, response("process", phase, status))
+            store.takeCallbacks(poll)
+        }
+
+        applyStatus(VerificationPhase.PRESENCE_CHECK, IdentityVerificationStatus.IN_PROGRESS)
+        val attempt = checkNotNull(store.snapshot.presenceCheckAttempt)
+
+        applyStatus(VerificationPhase.PRESENCE_CHECK, IdentityVerificationStatus.VERIFICATION_PENDING)
+        assertNull(store.snapshot.presenceCheckAttempt)
+        applyStatus(VerificationPhase.OTP_VERIFICATION, IdentityVerificationStatus.VERIFICATION_PENDING)
+
+        val progression = checkNotNull(store.takeProgressedPresenceCheck(attempt))
+        assertEquals(VerificationStatusNextStep.Value.OTP, progression.nextStep.value)
+        assertNull(store.takeProgressedPresenceCheck(attempt))
+        assertNull(store.snapshot.presenceCheckAttempt)
+    }
+
+    @Test
+    fun pollsCannotRestorePresenceAttemptWhileRestartIsPending() {
+        val presence = response("process", VerificationPhase.PRESENCE_CHECK)
+        fun applyPresenceStatus() {
+            val poll = checkNotNull(store.joinPoll { })
+            store.applyStatus(poll, presence)
+            store.takeCallbacks(poll)
+        }
+        applyPresenceStatus()
+        val originalAttempt = checkNotNull(store.snapshot.presenceCheckAttempt)
+        applyPresenceStatus()
+        assertSame(originalAttempt, store.snapshot.presenceCheckAttempt)
+
+        store.beginRestart("process")
+        store.beginRestart("process")
+        applyPresenceStatus()
+        assertNull(store.snapshot.presenceCheckAttempt)
+
+        store.endRestart("process")
+        applyPresenceStatus()
+        assertNull(store.snapshot.presenceCheckAttempt)
+
+        store.endRestart("process")
+        applyPresenceStatus()
+        val replacementAttempt = checkNotNull(store.snapshot.presenceCheckAttempt)
+        assertEquals(originalAttempt.processId, replacementAttempt.processId)
+        assertTrue(originalAttempt !== replacementAttempt)
     }
 
     private fun cachedFront(processId: String): String? =

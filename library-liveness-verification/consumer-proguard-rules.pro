@@ -1,0 +1,2 @@
+-keep class com.iproov.sdk.** { *; }
+-dontwarn com.iproov.sdk.**

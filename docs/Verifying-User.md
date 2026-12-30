@@ -38,42 +38,6 @@ powerAuth.fetchActivationStatusWithCallback(
 )
 ```
 
-## Starting a re-verification (Re-KYC)
-
-<!-- begin box warning -->
-Requires **PA Enrollment Onboarding Server `2.2.3`** or newer. Calling `startReVerification` against an older PA Enrollment Onboarding Server will fail.
-<!-- end -->
-
-In some cases, you might require the user to repeat identity verification even though the `PowerAuthSDK` instance is already fully activated and does not need any verification (`needVerification()` is `false`). Deciding *when* a Re-KYC should be triggered is entirely up to the app/backend logic (a business rule, a server-driven prompt, or a dedicated backend call outside of this SDK).
-
-To start such a re-verification (Re-KYC), call `VerificationService.startReVerification`. Unlike `ActivationService.start`, this call does not create a new PowerAuth activation - it reuses the current one. `additionalData` is optional and analogous to `credentials` passed to `start`.
-
-`startReVerification` automatically fetches the verification status right after a successful start (same as calling `status()` would).
-
-<!-- begin box warning -->
-Once the Re-KYC process is started, the verification flow proceeds the same way as a regular verification. Note that `ActivationStatus.needVerification()` may not flip to `true` until the subsequent `VerificationService.start(...)` call initializes the identity verification on the backend. Once it becomes `true`, it stays `true` until the process finishes. By default the server signals this via the standard `VERIFICATION_IN_PROGRESS` flag, unless the backend is configured to use an additional/dedicated custom flag instead - `reKycInProgress()` covers the common `RE_KYC_IN_PROGRESS` convention, otherwise inspect `activationFlags()` directly for your backend's specific flag name. Use `needVerification()` as the reliable general check to resume the flow.
-<!-- end -->
-
-Example:
-
-```kotlin
-val verificationService: VerificationService // configured verification service
-
-verificationService.startReVerification { result ->
-    result.onSuccess { statusResult ->
-        // use statusResult.state to display the next state (usually INTRO)
-    }.onFailure { fail ->
-        // handle error
-    }
-}
-
-// ...later, e.g. after an app restart, resume with the regular verification flow
-// (without calling startReVerification again) once needVerification() is true:
-if (powerAuthStatus.needVerification()) {
-    // navigate to the verification flow and call `VerificationService.status`
-}
-```
-
 ## Example app flow
 
 <p align="center"><img src="images/verification-mockup.png" alt="Example verification flow" width="100%" /></p>
@@ -142,12 +106,7 @@ The next step should be calling the `status`.
 |---------------------|--------------------------------------|
 | `PRESENCE_CHECK`    | `VerificationStatePresenceCheckData` | 
 
-The user should be presented with a presence check.  
-
-Presence check is handled by third-party SDK based on the project setup.  
-
-The next step should be calling the `presenceCheckInit` to start the check and `presenceCheckSubmit` to mark it finished.
-Note that these methods won't change the status and it's up to the app to handle the process of the presence check.
+Show the user a presence-check screen and follow the [presence check instructions below](#presence-check-1).
 
 ### OTP
 
@@ -437,17 +396,16 @@ To create an instance of the `DocumentFile`, you can use `ScannedDocument.create
 
 ## Presence check
 
-To verify that the user is present in front of the phone, a presence check is required. This is suggested by the `presenceCheck` state.
+When the server returns `PRESENCE_CHECK`, follow the route that matches your integration:
 
-When this state is obtained, the following steps need to be done:
+- **[SDK-managed presence check](Presence-Check.md) (recommended):** Call `startPresenceCheck()`. The SDK initializes the session, runs capture, and submits confirmation after successful capture. The managed module currently uses iProov.
+- **[App-managed presence check](App-Managed-Presence-Check.md) (Legacy):** Your app initializes the check, runs its provider SDK, and submits confirmation itself.
 
-1. Call `presenceCheckInit` to initialize the presence check on the server. This call returns a dictionary of necessary data for the presence-check library to initialize.
-2. Make the presence check by the third-party library
-3. After the presence check is finished, call `presenceCheckSubmit` to tell the server you finished the process on the device.
+In both cases, follow the server-driven verification state rather than treating capture as the final verdict.
 
 ## Verify OTP
 
-After the presence check is finished, the user will receive an SMS/email OTP and the `OTP` state will be reported. When this state is received, prompt the user for the OTP and verify it via `verifyOTP` method.
+If the backend reports the `OTP` state, prompt the user for the SMS or email OTP and verify it with `verifyOTP`.
 
 The `OTP` state also contains the number of possible OTP attempts. When attempts are depleted, the error state is returned.
 
@@ -521,6 +479,42 @@ There are 3 custom exceptions that this service is adding:
 | `ActivationNotActiveException`     | PowerAuth instance cannot start the activation.                  | 
 | `ActivationMissingStatusException` | Verification status needs to be fetched first.                   | 
 | `OTPFailedException`               | OTP failed to verify. Refresh status to retrieve current status. | 
+
+## Starting a re-verification (Re-KYC)
+
+<!-- begin box warning -->
+Requires **PA Enrollment Onboarding Server `2.2.3`** or newer. Calling `startReVerification` against an older PA Enrollment Onboarding Server will fail.
+<!-- end -->
+
+In some cases, you might require the user to repeat identity verification even though the `PowerAuthSDK` instance is already fully activated and does not need any verification (`needVerification()` is `false`). Deciding *when* a Re-KYC should be triggered is entirely up to the app/backend logic (a business rule, a server-driven prompt, or a dedicated backend call outside of this SDK).
+
+To start such a re-verification (Re-KYC), call `VerificationService.startReVerification`. Unlike `ActivationService.start`, this call does not create a new PowerAuth activation - it reuses the current one. `additionalData` is optional and analogous to `credentials` passed to `start`.
+
+`startReVerification` automatically fetches the verification status right after a successful start (same as calling `status()` would).
+
+<!-- begin box warning -->
+Once the Re-KYC process is started, the verification flow proceeds the same way as a regular verification. Note that `ActivationStatus.needVerification()` may not flip to `true` until the subsequent `VerificationService.start(...)` call initializes the identity verification on the backend. Once it becomes `true`, it stays `true` until the process finishes. By default the server signals this via the standard `VERIFICATION_IN_PROGRESS` flag, unless the backend is configured to use an additional/dedicated custom flag instead - `reKycInProgress()` covers the common `RE_KYC_IN_PROGRESS` convention, otherwise inspect `activationFlags()` directly for your backend's specific flag name. Use `needVerification()` as the reliable general check to resume the flow.
+<!-- end -->
+
+Example:
+
+```kotlin
+val verificationService: VerificationService // configured verification service
+
+verificationService.startReVerification { result ->
+    result.onSuccess { statusResult ->
+        // use statusResult.state to display the next state (usually INTRO)
+    }.onFailure { fail ->
+        // handle error
+    }
+}
+
+// ...later, e.g. after an app restart, resume with the regular verification flow
+// (without calling startReVerification again) once needVerification() is true:
+if (powerAuthStatus.needVerification()) {
+    // navigate to the verification flow and call `VerificationService.status`
+}
+```
 
 ## Read next
 
