@@ -106,13 +106,26 @@ Use `WDOPresenceCheckException.reason` to decide what to show or do next:
 
 - `USER_CANCELLED` means the user closed the capture. Return them to your verification UI without treating cancellation as a rejection.
 - `REJECTED` means the capture was not accepted. The SDK does not submit confirmation. Show the rejection without advancing the flow. Before offering another attempt after cancellation or rejection, refresh `status()` and only restart capture if the state is still `PRESENCE_CHECK`.
-- `INVALID_STATE` means the check cannot run for the current verification state or the attempt is no longer current. Starting a restart invalidates any outstanding capture, even if its confirmation was already sent or the server reuses the process ID. Refresh `status()` and follow the returned state. If it is `PRESENCE_CHECK`, start a new capture. If a concurrent status check already observed normal progression when confirmation succeeds, the SDK returns that newer state instead of `INVALID_STATE`.
+- [`INVALID_STATE`](#invalid_state) means the current verification state or attempt does not allow the check.
 - `ALREADY_IN_PROGRESS` means another managed verification operation is active on this service. Wait for it to finish rather than launching a second check.
 - `TOKEN_RETRIEVAL_FAILED`, `MISSING_VERIFICATION_TOKEN`, and `INVALID_STREAMING_URL` indicate a session setup problem. Check the backend response or the configured fallback URL as applicable.
 - `VENDOR_ERROR` means the capture SDK could not start or complete the session. `originalError` contains a sanitized error for this case, not the underlying provider exception.
 - `CONFIRMATION_UPLOAD_FAILED` means capture succeeded but the SDK could not confirm submission. Refresh `status()` before retrying instead of assuming the backend did not receive confirmation.
 
 Cancelling the caller's coroutine is different from the user closing the capture. The SDK cancels the active capture session and lets coroutine cancellation propagate. If a backend request was already sent, fetch fresh status when resuming the flow.
+
+### `INVALID_STATE`
+
+The SDK can report this reason in several situations:
+
+- **Presence checking is not ready.** The app has not fetched the current verification status, or the current state does not allow a presence check.
+- **The attempt is no longer current.** Verification restarted, the process changed, or a status update replaced the attempt. A restart invalidates the old attempt even if its confirmation was already sent or the server reuses the process ID.
+
+Refresh [`status()`](Verifying-User.md#getting-the-verification-status) and follow the returned `state`. Start a new capture only if it is `PRESENCE_CHECK`. If confirmation succeeds and a concurrent status check already observed normal progression, `startPresenceCheck()` returns the newer `result.state` instead of `INVALID_STATE`.
+
+### Where to find error details
+
+The thrown `WDOPresenceCheckException` is also available as `Error(error)` in progress updates. `reason` is the code to handle. The nullable `originalError` may contain diagnostic context, but local `INVALID_STATE` checks may leave it empty. If it is a `VerificationService.Fail`, look at `originalError.reason` for the underlying error and `originalError.state` for the verification state, when available. See [verification errors](Verifying-User.md#errors).
 
 ## Continue verification
 
