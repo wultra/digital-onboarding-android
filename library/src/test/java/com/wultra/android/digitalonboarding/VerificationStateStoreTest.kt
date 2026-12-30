@@ -615,9 +615,14 @@ class VerificationStateStoreTest {
         val poll = checkNotNull(store.joinPoll { })
         store.applyStatus(poll, response("process"))
         assertTrue(store.selectScan(store.snapshot, VerificationScanProcess(listOf("ID_CARD"))))
-        val original = checkNotNull(store.snapshot.documentScan)
+        val request = store.snapshot
+        val original = checkNotNull(request.documentScan)
+        assertTrue(store.isCurrentScan(request, original))
 
         assertTrue(store.selectScan(store.snapshot, VerificationScanProcess(listOf("ID_CARD"))))
+        assertTrue(store.isCurrent(request))
+        assertTrue(store.canPublishFailureState(request))
+        assertFalse(store.isCurrentScan(request, original))
         assertFalse(store.isCurrentScan(store.snapshot, original))
     }
 

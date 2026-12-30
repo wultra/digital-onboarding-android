@@ -159,7 +159,7 @@ Pass `progressCallback` if your UI needs updates. It receives `WDODocumentScanni
 
 - `USER_CANCELLED`: The user closed capture or your OCR callback returned `CANCEL`. No images are submitted.
 - `DOCUMENT_MISMATCH` or `COUNTRY_MISMATCH`: Ask the user to scan the expected document. No images are submitted.
-- `INVALID_STATE` or `MISSING_DOCUMENT_TO_SCAN`: Refresh `status()` and follow the returned state. A scan whose selection becomes stale during license retrieval or submission is reported as `INVALID_STATE`. Start a new capture only when a document is pending and the host activity is still valid. A host that's finishing or destroyed cannot launch capture.
+- `INVALID_STATE` or `MISSING_DOCUMENT_TO_SCAN`: Refresh `status()` and follow the returned state. Replacing a selection while a license or upload request is pending invalidates the old scan. Stale scan results report `INVALID_STATE` without clearing the replacement selection. Start a new capture only when a document is pending and the host activity is still valid. A host that's finishing or destroyed cannot launch capture.
 - `ALREADY_IN_PROGRESS`: Wait for the active managed operation to finish before starting another.
 - `LICENSE_RETRIEVAL_FAILED` or `SDK_INITIALIZATION_FAILED`: Check the backend's scanner license setup and any scanner resource settings you overrode.
 - `VENDOR_ERROR` or `MISSING_CAPTURED_IMAGES`: Show a capture error before offering another attempt.
