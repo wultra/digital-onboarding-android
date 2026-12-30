@@ -1183,7 +1183,10 @@ class VerificationService(
             }
             resolveFailure(error) { failure, inactiveActivation ->
                 stateEvents.post {
-                    if (presenceCheckAttempt == null || guardPresenceCheckAttempt(stateStore.snapshot, presenceCheckAttempt, callback)) {
+                    if (inactiveActivation != null ||
+                        presenceCheckAttempt == null ||
+                        guardPresenceCheckAttempt(stateStore.snapshot, presenceCheckAttempt, callback)
+                    ) {
                         deliverFailure(expected, failure, callback, inactiveActivation)
                     }
                 }
