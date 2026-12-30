@@ -159,16 +159,29 @@ Pass `progressCallback` if your UI needs updates. It receives `WDODocumentScanni
 
 - `USER_CANCELLED`: The user closed capture or your OCR callback returned `CANCEL`. No images are submitted.
 - `DOCUMENT_MISMATCH` or `COUNTRY_MISMATCH`: Ask the user to scan the expected document. No images are submitted.
-- `INVALID_STATE` or `MISSING_DOCUMENT_TO_SCAN`: Refresh `status()` and follow the returned state. Explicitly replacing a selection or restarting verification invalidates the old scan. A successful upload can still return the latest verification state if a concurrent status check already observed server progress. Start a new capture only when a document is pending and the host activity is still valid. A host that's finishing or destroyed cannot launch capture.
+- [`INVALID_STATE`](#invalid_state): Check whether capture can still run for the current verification state.
+- `MISSING_DOCUMENT_TO_SCAN`: There is an active selection, but no document is pending. Refresh `status()` and follow the returned state.
 - `ALREADY_IN_PROGRESS`: Wait for the active managed operation to finish before starting another.
 - `LICENSE_RETRIEVAL_FAILED` or `SDK_INITIALIZATION_FAILED`: Check the backend's scanner license setup and any scanner resource settings you overrode.
 - `VENDOR_ERROR` or `MISSING_CAPTURED_IMAGES`: Show a capture error before offering another attempt.
 - `CAPTURE_UI_ERROR`: The app-supplied screen could not be created or did not contain the SDK scanner view. No images are submitted. Check the `captureUi` factory.
 - `DOCUMENT_UPLOAD_FAILED`: Refresh `status()` before retrying. An error does not guarantee that the backend did not receive the upload. The module does not retain images for a replay. If the same document is still pending, offer a new capture.
 
-`WDODocumentScanningException.reason` is the value to handle in your UI. `originalError` may provide diagnostic context, but provider initialization and capture errors do not expose raw vendor exceptions.
-
 Cancelling the caller's coroutine propagates cancellation rather than returning `USER_CANCELLED`. If submission was already dispatched, refresh `status()` on resume rather than assuming it was cancelled.
+
+### `INVALID_STATE`
+
+The SDK can report this reason in several situations:
+
+- **Scanning is not ready.** The app has not fetched the current verification status or there is no active scan selection.
+- **The selection changed.** The app selected documents again, verification restarted, or the server moved to a different process or no longer allows that capture. A pending license or upload request does not keep the old selection valid.
+- **The capture screen cannot launch.** The host activity is finishing or has been destroyed.
+
+Refresh [`status()`](Verifying-User.md#getting-the-verification-status) and use the returned `state`. Start a new scan only if the state is `SCAN_DOCUMENT`, a document is pending, and the host activity can launch capture. If an upload succeeds and a concurrent status check already observed server progress, `scanDocument()` returns the newer `result.state` instead of `INVALID_STATE`. Do not repeat an upload just because its selection changed.
+
+### Where to find error details
+
+Handle `WDODocumentScanningException.reason`. The progress event `Error(error)` exposes the same exception. Check its nullable `originalError` for diagnostic context; local `INVALID_STATE` checks may leave it empty, and there is no separate code for each scenario above. If it is a `VerificationService.Fail`, `originalError.reason` contains the underlying error and `originalError.state` may contain a verification state. See [verification errors](Verifying-User.md#errors). Provider initialization and capture errors do not expose raw vendor exceptions.
 
 ## Continue verification
 
