@@ -604,10 +604,39 @@ class VerificationStateStoreTest {
         store.applyDocuments(refresh, "process", emptyList())
         assertTrue(store.isCurrentScan(expected, selection))
 
-        store.applyDocuments(refresh, "process", listOf(document("accepted-front")))
-        assertEquals("PASSPORT", store.snapshot.documentScan?.document?.type)
+        val advanced = checkNotNull(store.applyDocuments(refresh, "process", listOf(document("accepted-front"))))
+        store.recordDocumentScanProgress(advanced)
+        val nextSelection = checkNotNull(store.snapshot.documentScan)
+        assertEquals("PASSPORT", nextSelection.document?.type)
         assertTrue(store.isCurrentScan(expected))
         assertFalse(store.isCurrentScan(expected, selection))
+        assertSame(advanced, store.takeDocumentScanProgress(selection))
+        assertSame(nextSelection, store.snapshot.documentScan)
+        assertNull(store.takeDocumentScanProgress(selection))
+    }
+
+    @Test
+    fun serverProgressCanCompleteAnUploadUnlessTheSelectionWasExplicitlyInvalidated() {
+        for (invalidate in listOf("none", "reselect", "restart")) {
+            val poll = checkNotNull(store.joinPoll { })
+            store.applyStatus(poll, response("process"))
+            assertTrue(store.selectScan(store.snapshot, VerificationScanProcess(listOf("ID_CARD"))))
+            val selection = checkNotNull(store.snapshot.documentScan)
+            store.applyStatus(poll, response("process", VerificationPhase.DOCUMENT_UPLOAD, IdentityVerificationStatus.VERIFICATION_PENDING))
+            val advanced = VerificationStateProcessingData(ProcessingItem.DOCUMENT_VERIFICATION)
+            store.recordDocumentScanProgress(advanced)
+            assertNull(store.snapshot.documentScan)
+
+            when (invalidate) {
+                "reselect" -> assertTrue(store.selectScan(store.snapshot, VerificationScanProcess(listOf("ID_CARD"))))
+                "restart" -> {
+                    store.beginRestart("process")
+                    store.endRestart("process")
+                }
+            }
+            assertSame(advanced.takeIf { invalidate == "none" }, store.takeDocumentScanProgress(selection))
+            store.takeCallbacks(poll)
+        }
     }
 
     @Test

@@ -541,6 +541,7 @@ class VerificationService(
                     return@post
                 }
                 try {
+                    if (selection != null) stateStore.beginDocumentScanUpload()
                     api.submitDocuments(
                         requestData,
                         object : IApiCallResponseListener<DocumentSubmitResponse> {
@@ -1134,7 +1135,10 @@ class VerificationService(
     private fun finishPoll(poll: VerificationStateStore.Poll, result: VerificationStatusResult) {
         val callbacks = stateStore.takeCallbacks(poll)
         if (callbacks.isEmpty()) return
-        result.onSuccess { listener?.verificationStatusChanged(this, it.state) }
+        result.onSuccess {
+            stateStore.recordDocumentScanProgress(it.state)
+            listener?.verificationStatusChanged(this, it.state)
+        }
             .onFailure { failure -> failure.state?.let { listener?.verificationStatusChanged(this, it) } }
         callbacks.forEach { it(result) }
     }
@@ -1219,6 +1223,12 @@ class VerificationService(
         selection: DocumentScanSelection? = null,
     ) {
         stateEvents.post {
+            if (selection != null && !stateStore.isCurrentScan(expected, selection)) {
+                stateStore.takeDocumentScanProgress(selection)?.let { currentState ->
+                    markCompleted(Success(currentState), callback)
+                    return@post
+                }
+            }
             if (!guardScanCompletion(expected, selection, callback)) return@post
             if (stateStore.advance(expected, clearScan, requireCurrentScan = requireCurrentScan, nextStatus = nextStatus, nextPhase = nextPhase)) {
                 stateStore.refreshPoll()?.let(::fetchStatus)
