@@ -479,19 +479,43 @@ class VerificationStateStoreTest {
             store.takeCallbacks(poll)
         }
 
-        applyPresenceStatus(IdentityVerificationStatus.NOT_INITIALIZED)
-        val originalAttempt = checkNotNull(store.snapshot.presenceCheckAttempt)
-        applyPresenceStatus(IdentityVerificationStatus.IN_PROGRESS)
-        store.beginRestart("process")
-        assertFalse(store.completePresenceCheck(originalAttempt))
+        for (status in listOf(IdentityVerificationStatus.IN_PROGRESS, IdentityVerificationStatus.VERIFICATION_PENDING)) {
+            applyPresenceStatus(IdentityVerificationStatus.NOT_INITIALIZED)
+            val originalAttempt = checkNotNull(store.snapshot.presenceCheckAttempt)
+            applyPresenceStatus(status)
+            store.beginRestart("process")
+            assertFalse(store.completePresenceCheck(originalAttempt))
+            assertNull(store.takeProgressedPresenceCheck(originalAttempt))
 
-        store.endRestart("process")
-        applyPresenceStatus(IdentityVerificationStatus.IN_PROGRESS)
-        val replacementAttempt = checkNotNull(store.snapshot.presenceCheckAttempt)
-        assertEquals(originalAttempt.processId, replacementAttempt.processId)
-        assertFalse(store.completePresenceCheck(originalAttempt))
-        assertSame(replacementAttempt, store.snapshot.presenceCheckAttempt)
-        assertTrue(store.completePresenceCheck(replacementAttempt))
+            store.endRestart("process")
+            applyPresenceStatus(IdentityVerificationStatus.IN_PROGRESS)
+            val replacementAttempt = checkNotNull(store.snapshot.presenceCheckAttempt)
+            assertEquals(originalAttempt.processId, replacementAttempt.processId)
+            assertFalse(store.completePresenceCheck(originalAttempt))
+            assertSame(replacementAttempt, store.snapshot.presenceCheckAttempt)
+            assertTrue(store.completePresenceCheck(replacementAttempt))
+            assertNull(store.snapshot.presenceCheckAttempt)
+        }
+    }
+
+    @Test
+    fun latePresenceCompletionReturnsLatestProgressWithoutRestoringCaptureEligibility() {
+        fun applyStatus(phase: VerificationPhase, status: IdentityVerificationStatus) {
+            val poll = checkNotNull(store.joinPoll { })
+            store.applyStatus(poll, response("process", phase, status))
+            store.takeCallbacks(poll)
+        }
+
+        applyStatus(VerificationPhase.PRESENCE_CHECK, IdentityVerificationStatus.IN_PROGRESS)
+        val attempt = checkNotNull(store.snapshot.presenceCheckAttempt)
+
+        applyStatus(VerificationPhase.PRESENCE_CHECK, IdentityVerificationStatus.VERIFICATION_PENDING)
+        assertNull(store.snapshot.presenceCheckAttempt)
+        applyStatus(VerificationPhase.OTP_VERIFICATION, IdentityVerificationStatus.VERIFICATION_PENDING)
+
+        val progression = checkNotNull(store.takeProgressedPresenceCheck(attempt))
+        assertEquals(VerificationStatusNextStep.Value.OTP, progression.nextStep.value)
+        assertNull(store.takeProgressedPresenceCheck(attempt))
         assertNull(store.snapshot.presenceCheckAttempt)
     }
 

@@ -186,28 +186,34 @@ class VerificationService(
         val response = result.responseObject
         val serverData = ProcessServerData(processId, response.processType)
         WDOLogger.i("Response status: ${response.status.name}:${response.phase?.name}. NextStep: ${nextStep.value.name}")
-        val state = when (nextStep.value) {
-            Value.INTRO -> VerificationStateIntroData(nextStep.consentRequired)
-            Value.DOCUMENT_SCAN -> {
-                api.documentsStatus(
-                    processId,
-                    object : IApiCallResponseListener<DocumentsStatusResponse> {
-                        override fun onSuccess(result: DocumentsStatusResponse) {
-                            stateEvents.post {
-                                val state = stateStore.applyDocuments(poll, processId, result.responseObject.documents)
-                                    ?: return@post
-                                finishPoll(poll, WDOResult.success(StatusResult(state, serverData)))
-                            }
-                        }
-
-                        override fun onFailure(error: ApiError) {
-                            WDOLogger.e("Document status failed : ${error.e}")
-                            stateEvents.post { failPoll(poll, error) }
+        if (nextStep.value == Value.DOCUMENT_SCAN) {
+            api.documentsStatus(
+                processId,
+                object : IApiCallResponseListener<DocumentsStatusResponse> {
+                    override fun onSuccess(result: DocumentsStatusResponse) {
+                        stateEvents.post {
+                            val state = stateStore.applyDocuments(poll, processId, result.responseObject.documents)
+                                ?: return@post
+                            finishPoll(poll, WDOResult.success(StatusResult(state, serverData)))
                         }
                     }
-                )
-                return
-            }
+
+                    override fun onFailure(error: ApiError) {
+                        WDOLogger.e("Document status failed : ${error.e}")
+                        stateEvents.post { failPoll(poll, error) }
+                    }
+                }
+            )
+            return
+        }
+        val state = stateFromStatus(nextStep, response.rejectReason)
+        finishPoll(poll, WDOResult.success(StatusResult(state, serverData)))
+    }
+
+    private fun stateFromStatus(nextStep: VerificationStatusNextStep, rejectReason: String?): VerificationStateData =
+        when (nextStep.value) {
+            Value.INTRO -> VerificationStateIntroData(nextStep.consentRequired)
+            Value.DOCUMENT_SCAN -> error("Document scan state requires document status.")
             Value.PRESENCE_CHECK -> VerificationStatePresenceCheckData
             Value.STATUS_CHECK -> VerificationStateProcessingData(
                 ProcessingItem.from(nextStep.statusCheckReason ?: VerificationStatusNextStep.StatusCheckReason.UNKNOWN)
@@ -215,11 +221,9 @@ class VerificationService(
             Value.OTP -> VerificationStateOtpData(remainingAttempts = null)
             Value.ACTIVATION_FINISH -> VerificationStateActivationFinishData
             Value.FAILED -> VerificationStateFailedData
-            Value.REJECTED -> VerificationStateEndstateData(EndstateReason.REJECTED, response.rejectReason)
+            Value.REJECTED -> VerificationStateEndstateData(EndstateReason.REJECTED, rejectReason)
             Value.SUCCESS -> VerificationStateSuccessData
         }
-        finishPoll(poll, WDOResult.success(StatusResult(state, serverData)))
-    }
 
     /**
      * Starts a Re-KYC (re-verification) process for an already active PowerAuth instance.
@@ -516,10 +520,15 @@ class VerificationService(
     fun presenceCheckInitForAttempt(attempt: PresenceCheckAttempt, callback: (WDOResult<Map<String, Any>, Fail>) -> Unit) {
         val expected = stateStore.snapshot
         if (!guardPresenceCheckAttempt(expected, attempt, callback)) return
-        initPresenceCheck(expected, attempt.processId, callback)
+        initPresenceCheck(expected, attempt.processId, callback, attempt)
     }
 
-    private fun initPresenceCheck(expected: VerificationStateStore.Snapshot, processId: String, callback: (WDOResult<Map<String, Any>, Fail>) -> Unit) {
+    private fun initPresenceCheck(
+        expected: VerificationStateStore.Snapshot,
+        processId: String,
+        callback: (WDOResult<Map<String, Any>, Fail>) -> Unit,
+        attempt: PresenceCheckAttempt? = null,
+    ) {
         api.presenceCheckInit(
             processId,
             object : IApiCallResponseListener<PresenceCheckResponse> {
@@ -530,7 +539,7 @@ class VerificationService(
 
                 override fun onFailure(error: ApiError) {
                     WDOLogger.e("presenceCheckInit failed : ${error.e}")
-                    markCompleted(error, callback, expected)
+                    markCompleted(error, callback, expected, attempt)
                 }
             }
         )
@@ -574,12 +583,18 @@ class VerificationService(
                         completeTransition(expected, state, callback)
                     } else {
                         stateEvents.post {
-                            if (!stateStore.completePresenceCheck(attempt)) {
+                            if (stateStore.completePresenceCheck(attempt)) {
+                                stateStore.refreshPoll()?.let(::fetchStatus)
+                                markCompleted(state, callback)
+                            } else {
+                                val progression = stateStore.takeProgressedPresenceCheck(attempt)
+                                if (progression != null) {
+                                    val currentState = stateFromStatus(progression.nextStep, progression.rejectReason)
+                                    markCompleted(Success(currentState), callback)
+                                    return@post
+                                }
                                 rejectStalePresenceCheck(callback)
-                                return@post
                             }
-                            stateStore.refreshPoll()?.let(::fetchStatus)
-                            markCompleted(state, callback)
                         }
                     }
                 }

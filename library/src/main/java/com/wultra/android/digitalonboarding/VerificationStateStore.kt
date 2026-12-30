@@ -43,6 +43,13 @@ internal class VerificationStateStore(
         val process: Process? = null,
         val activationGeneration: Long = 0,
         val presenceCheckAttempt: VerificationService.PresenceCheckAttempt? = null,
+        val progressedPresenceCheck: ProgressedPresenceCheck? = null,
+    )
+
+    data class ProgressedPresenceCheck(
+        val attempt: VerificationService.PresenceCheckAttempt,
+        val nextStep: VerificationStatusNextStep,
+        val rejectReason: String?,
     )
 
     class Poll(val revision: Long)
@@ -135,12 +142,20 @@ internal class VerificationStateStore(
         } else {
             null
         }
+        val progressedPresenceCheck = if (!processChanged && process.id !in pendingRestarts && response.isAfterPresenceCapture()) {
+            (snapshot.presenceCheckAttempt ?: snapshot.progressedPresenceCheck?.attempt)?.let {
+                ProgressedPresenceCheck(it, nextStep, response.rejectReason)
+            }
+        } else {
+            null
+        }
         snapshot = snapshot.copy(
             generation = generation,
             scanGeneration = scanGeneration,
             restartGeneration = restartGeneration,
             process = process,
             presenceCheckAttempt = presenceCheckAttempt,
+            progressedPresenceCheck = progressedPresenceCheck,
         )
         return nextStep
     }
@@ -172,6 +187,7 @@ internal class VerificationStateStore(
                 restartGeneration = snapshot.restartGeneration + 1,
                 process = null,
                 presenceCheckAttempt = null,
+                progressedPresenceCheck = null,
             )
         } else {
             clearPresenceEligibility()
@@ -214,6 +230,7 @@ internal class VerificationStateStore(
                     restartGeneration = snapshot.restartGeneration + 1,
                     process = updatedProcess,
                     presenceCheckAttempt = null,
+                    progressedPresenceCheck = null,
                 )
             } else {
                 clearPresenceEligibility()
@@ -223,13 +240,33 @@ internal class VerificationStateStore(
     }
 
     fun clearPresenceEligibility() {
-        if (snapshot.presenceCheckAttempt != null) snapshot = snapshot.copy(presenceCheckAttempt = null)
+        if (snapshot.presenceCheckAttempt != null || snapshot.progressedPresenceCheck != null) {
+            snapshot = snapshot.copy(presenceCheckAttempt = null, progressedPresenceCheck = null)
+        }
     }
 
     fun completePresenceCheck(attempt: VerificationService.PresenceCheckAttempt): Boolean {
         if (snapshot.presenceCheckAttempt !== attempt) return false
         clearPresenceEligibility()
         return true
+    }
+
+    fun takeProgressedPresenceCheck(attempt: VerificationService.PresenceCheckAttempt): ProgressedPresenceCheck? {
+        val progression = snapshot.progressedPresenceCheck?.takeIf { it.attempt === attempt } ?: return null
+        clearPresenceEligibility()
+        return progression
+    }
+
+    private fun VerificationStatusResponseData.isAfterPresenceCapture(): Boolean = when (phase) {
+        VerificationPhase.PRESENCE_CHECK ->
+            status == IdentityVerificationStatus.VERIFICATION_PENDING ||
+                status == IdentityVerificationStatus.FAILED || status == IdentityVerificationStatus.REJECTED
+        VerificationPhase.DOCUMENT_VERIFICATION_FINAL,
+        VerificationPhase.OTP_VERIFICATION,
+        VerificationPhase.ONBOARDING_APPROVAL,
+        VerificationPhase.ACTIVATION_FINISH,
+        VerificationPhase.COMPLETED -> true
+        else -> false
     }
 
     fun retireProcess(expected: Snapshot): Boolean {
@@ -249,7 +286,11 @@ internal class VerificationStateStore(
         if (!isCurrentScan(expected)) return false
         val processId = expected.process?.id ?: return false
         writeScan(processId, process)
-        snapshot = snapshot.copy(scanGeneration = snapshot.scanGeneration + 1, presenceCheckAttempt = null)
+        snapshot = snapshot.copy(
+            scanGeneration = snapshot.scanGeneration + 1,
+            presenceCheckAttempt = null,
+            progressedPresenceCheck = null,
+        )
         return true
     }
 
