@@ -369,7 +369,8 @@ internal class VerificationStateStore(
             val document = cached.nextDocumentToScan()
             val previous = snapshot.documentScan
             if (previous != null && previous.processId == processId &&
-                previous.document?.type == document?.type && previous.document?.sides == document?.sides
+                previous.document?.type == document?.type &&
+                previous.document?.sides?.groupingBy { it }?.eachCount() == document?.sides?.groupingBy { it }?.eachCount()
             ) {
                 previous
             } else {

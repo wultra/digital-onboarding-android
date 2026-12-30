@@ -640,6 +640,35 @@ class VerificationStateStoreTest {
     }
 
     @Test
+    fun reorderingRetrySidesKeepsSelectionUntilAnIdOrUploadStateChanges() {
+        val poll = checkNotNull(store.joinPoll { })
+        store.applyStatus(poll, response("process"))
+        assertTrue(store.selectScan(store.snapshot, VerificationScanProcess(listOf("ID_CARD"))))
+
+        val front = Document("front.jpg", "front", "ID_CARD", DocumentFileSide.FRONT, DocumentStatus.REJECTED, listOf("retry"))
+        val back = Document("back.jpg", "back", "ID_CARD", DocumentFileSide.BACK, DocumentStatus.ACCEPTED, null)
+        store.applyDocuments(poll, "process", listOf(front, back))
+        val expected = store.snapshot
+        val original = checkNotNull(expected.documentScan)
+
+        val refresh = checkNotNull(store.refreshPoll())
+        store.applyStatus(refresh, response("process"))
+        store.applyDocuments(refresh, "process", listOf(back, front))
+        assertSame(original, store.snapshot.documentScan)
+        assertTrue(store.isCurrentScan(expected, original))
+
+        val replacedBack = Document("back.jpg", "new-back", "ID_CARD", DocumentFileSide.BACK, DocumentStatus.ACCEPTED, null)
+        store.applyDocuments(refresh, "process", listOf(replacedBack, front))
+        val replacement = checkNotNull(store.snapshot.documentScan)
+        assertFalse(store.isCurrentScan(expected, original))
+        assertEquals("new-back", replacement.document?.originalDocumentIdFor(DocumentSide.BACK))
+
+        val rejectedBack = Document("back.jpg", "new-back", "ID_CARD", DocumentFileSide.BACK, DocumentStatus.REJECTED, listOf("retry"))
+        store.applyDocuments(refresh, "process", listOf(rejectedBack, front))
+        assertFalse(store.isCurrentScan(store.snapshot, replacement))
+    }
+
+    @Test
     fun reselectingSameDocumentTypeInvalidatesTheOriginalSelection() {
         val poll = checkNotNull(store.joinPoll { })
         store.applyStatus(poll, response("process"))

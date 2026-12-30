@@ -174,7 +174,7 @@ Cancelling the caller's coroutine propagates cancellation rather than returning 
 The SDK can report this reason in several situations:
 
 - **Scanning is not ready.** The app has not fetched the current verification status or there is no active scan selection.
-- **The selection changed.** The app selected documents again, verification restarted, or the server moved to a different process or no longer allows that capture. A pending license or upload request does not keep the old selection valid.
+- **The selection changed.** The app selected documents again, verification restarted, or the server moved to a different process or no longer allows that capture. For a retry, changed side IDs or upload states can also invalidate the selection; reordering unchanged sides does not.
 - **The capture screen cannot launch.** The host activity is finishing or has been destroyed.
 
 Refresh [`status()`](Verifying-User.md#getting-the-verification-status) and use the returned `state`. Start a new scan only if the state is `SCAN_DOCUMENT`, a document is pending, and the host activity can launch capture. If an upload succeeds and a concurrent status check already observed server progress, `scanDocument()` returns the newer `result.state` instead of `INVALID_STATE`. Do not repeat an upload just because its selection changed.
